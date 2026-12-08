@@ -1,0 +1,4 @@
+/alert-tuner
+/dist/
+*.test
+*.out

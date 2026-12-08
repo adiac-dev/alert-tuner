@@ -1,0 +1,18 @@
+groups:
+  - name: node
+    interval: 1m
+    rules:
+      - alert: HighCPU
+        expr: |
+          100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])))
+            > 85
+        labels:
+          severity: page
+        annotations:
+          summary: "CPU above 85% on {{ $labels.instance }}"
+
+      - alert: HighErrorRate
+        expr: sum by (job) (rate(http_requests_total{code=~"5.."}[5m])) / sum by (job) (rate(http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: page
