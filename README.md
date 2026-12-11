@@ -13,13 +13,19 @@ Every team writes `> 80` or `> 90` and `for: 5m` by gut feeling, then lives with
 ## Try it in 10 seconds (no Prometheus needed)
 
 ```bash
+# macOS / Linux: download the binary, no Go needed
+curl -sL "https://github.com/adiac-dev/alert-tuner/releases/latest/download/alert-tuner_$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz alert-tuner
+./alert-tuner demo
+
+# or, with Go installed
 go install github.com/adiac-dev/alert-tuner@latest
-alert-tuner demo
 ```
+Windows: grab the `.zip` from the [Releases page](https://github.com/adiac-dev/alert-tuner/releases).
 
 The demo uses 30 days of synthetic CPU data for 3 nodes: a daily load cycle, frequent 1–3 minute spikes nobody needs to be woken up for, four sharp incidents and one slow burn.
 
 ```
+
 Alerts per week  (rows: threshold, columns: for)
             0s   1m   2m   5m    10m  15m  30m
   > 76.5   162  105   52  1.4    1.2  1.2  0.9
