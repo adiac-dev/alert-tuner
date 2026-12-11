@@ -149,7 +149,28 @@ func AutoThresholds(series []Series, cmp Comparison) []float64 {
 			out = append(out, roundSig(cmp.Threshold*f, 3))
 		}
 	}
-	return uniqSorted(out)
+	// When the tail is saturated (e.g. CPU pinned at 100% during incidents) the
+	// quantiles collapse onto one value, so also step evenly from the current
+	// threshold towards the extreme the data actually reaches.
+	minV, maxV := vals[0], vals[len(vals)-1]
+	if cmp.Direction() > 0 && cmp.Threshold < maxV {
+		for _, f := range []float64{0.2, 0.4, 0.6, 0.8} {
+			out = append(out, roundSig(cmp.Threshold+f*(maxV-cmp.Threshold), 3))
+		}
+	}
+	if cmp.Direction() < 0 && cmp.Threshold > minV {
+		for _, f := range []float64{0.2, 0.4, 0.6, 0.8} {
+			out = append(out, roundSig(cmp.Threshold-f*(cmp.Threshold-minV), 3))
+		}
+	}
+	// Drop thresholds no sample can ever cross: they are rows of zeros.
+	kept := out[:0]
+	for _, t := range uniqSorted(out) {
+		if t == cmp.Threshold || cmp.Holds(maxV, t) || cmp.Holds(minV, t) {
+			kept = append(kept, t)
+		}
+	}
+	return kept
 }
 
 func roundSig(v float64, sig int) float64 {
@@ -257,17 +278,33 @@ func evaluate(eps []Episode, opt Options, weeks float64) Result {
 			r.Unrelated++
 		}
 	}
+	// An incident is caught when an alert starts firing inside its window
+	// (lead time before it, or while it lasts), or is already firing when it
+	// begins. Merely overlapping the lead window is not enough: an alert left
+	// over from an earlier incident that resolved before this one started did
+	// not warn anyone about it.
+	leadMs := opt.Lead.Milliseconds()
 	var delays []time.Duration
 	for i, inc := range opt.Incidents {
-		first := int64(math.MaxInt64)
+		start := inc.Start.UnixMilli()
+		best := int64(math.MaxInt64)
 		for _, e := range eps {
-			if overlaps(e, wins[i]) && e.Start < first {
-				first = e.Start
+			var d int64
+			switch {
+			case e.Start >= wins[i].a && e.Start <= wins[i].b:
+				d = e.Start - start
+			case e.Start < wins[i].a && e.End > start:
+				d = -leadMs // already firing when the incident began
+			default:
+				continue
+			}
+			if d < best {
+				best = d
 			}
 		}
-		if first != math.MaxInt64 {
+		if best != math.MaxInt64 {
 			r.Caught++
-			delays = append(delays, time.Duration(first-inc.Start.UnixMilli())*time.Millisecond)
+			delays = append(delays, time.Duration(best)*time.Millisecond)
 		}
 	}
 	if len(delays) > 0 {

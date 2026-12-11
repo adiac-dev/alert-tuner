@@ -251,3 +251,87 @@ func TestExampleRulesFile(t *testing.T) {
 		t.Fatalf("incidents: %v %d", err, len(incs))
 	}
 }
+
+// Reproduces a lab run: two incidents five minutes apart. The alert from the
+// first one must not be credited (with a negative delay) to the second.
+func TestAdjacentIncidentsNotCreditedTwice(t *testing.T) {
+	cmp := Comparison{Query: "cpu", Op: ">", Threshold: 80}
+	vals := make([]float64, 120)
+	for i := 11; i <= 30; i++ { // incident 1: minutes 10-30, alert lags ~1m
+		vals[i] = 100
+	}
+	for i := 36; i <= 65; i++ { // incident 2: minutes 35-65
+		vals[i] = 100
+	}
+	s := []Series{mkSeries(vals, nil)}
+	at := func(m int) time.Time { return time.UnixMilli(int64(m) * 60_000) }
+	incs := []Incident{{Start: at(10), End: at(30)}, {Start: at(35), End: at(65)}}
+	rep, err := Sweep(s, Options{
+		Cmp: cmp, Fors: []time.Duration{0}, Step: time.Minute,
+		Start: at(0), End: at(119), Incidents: incs, Lead: 15 * time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := rep.Results[rep.Current]
+	if r.Caught != 2 || r.MedianDelay == nil || *r.MedianDelay != time.Minute {
+		t.Fatalf("want 2 caught with 1m delay, got caught=%d delay=%v", r.Caught, r.MedianDelay)
+	}
+
+	// With only the first alert present, the second incident is missed.
+	for i := 36; i <= 65; i++ {
+		vals[i] = 0
+	}
+	rep, _ = Sweep([]Series{mkSeries(vals, nil)}, Options{
+		Cmp: cmp, Fors: []time.Duration{0}, Step: time.Minute,
+		Start: at(0), End: at(119), Incidents: incs, Lead: 15 * time.Minute,
+	})
+	if got := rep.Results[rep.Current].Caught; got != 1 {
+		t.Fatalf("leftover alert must not catch the next incident: caught=%d", got)
+	}
+}
+
+func TestAlreadyFiringCountsAsCaught(t *testing.T) {
+	cmp := Comparison{Query: "x", Op: ">", Threshold: 1}
+	vals := make([]float64, 120)
+	for i := 0; i < 90; i++ { // firing since long before the incident
+		vals[i] = 5
+	}
+	at := func(m int) time.Time { return time.UnixMilli(int64(m) * 60_000) }
+	rep, _ := Sweep([]Series{mkSeries(vals, nil)}, Options{
+		Cmp: cmp, Fors: []time.Duration{0}, Step: time.Minute, Start: at(0), End: at(119),
+		Incidents: []Incident{{Start: at(60), End: at(80)}}, Lead: 15 * time.Minute,
+	})
+	r := rep.Results[rep.Current]
+	if r.Caught != 1 || *r.MedianDelay != -15*time.Minute {
+		t.Fatalf("got caught=%d delay=%v", r.Caught, r.MedianDelay)
+	}
+}
+
+// Saturated data (CPU pinned at 100 during incidents) used to produce a
+// "> 100" row that can never fire, and almost no rows in between.
+func TestAutoThresholdsSaturatedTail(t *testing.T) {
+	cmp := Comparison{Query: "cpu", Op: ">", Threshold: 80}
+	vals := make([]float64, 1000)
+	for i := range vals {
+		vals[i] = 5
+		if i%10 == 0 {
+			vals[i] = 100
+		}
+	}
+	got := AutoThresholds([]Series{mkSeries(vals, nil)}, cmp)
+	for _, th := range got {
+		if th >= 100 {
+			t.Fatalf("threshold %v can never fire: %v", th, got)
+		}
+	}
+	above := 0
+	for _, th := range got {
+		if th > 80 {
+			above++
+		}
+	}
+	if above < 3 {
+		t.Fatalf("want several thresholds between 80 and 100, got %v", got)
+	}
+}
