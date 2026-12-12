@@ -365,3 +365,16 @@ func TestDemoSLOScenario(t *testing.T) {
 		t.Fatalf("recommendation should catch all with a lower burn rate: %+v", rec)
 	}
 }
+
+func TestThinKeepsCurrentAndDropsNearDuplicates(t *testing.T) {
+	got := thin([]float64{60, 76.5, 80.8, 85, 85.3, 87.6, 87.8, 95.4, 95.6, 100}, 85)
+	want := []float64{60, 76.5, 80.8, 85, 87.6, 95.4, 100}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+}

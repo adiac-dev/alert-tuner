@@ -164,13 +164,39 @@ func AutoThresholds(series []Series, cmp Comparison) []float64 {
 		}
 	}
 	// Drop thresholds no sample can ever cross: they are rows of zeros.
-	kept := out[:0]
+	var usable []float64
 	for _, t := range uniqSorted(out) {
 		if t == cmp.Threshold || cmp.Holds(maxV, t) || cmp.Holds(minV, t) {
-			kept = append(kept, t)
+			usable = append(usable, t)
 		}
 	}
-	return kept
+	return thin(usable, cmp.Threshold)
+}
+
+// thin removes candidates that sit almost on top of each other (e.g. 87.6 and
+// 87.8), which only add near-identical rows. The current threshold always stays.
+func thin(sorted []float64, current float64) []float64 {
+	if len(sorted) < 3 {
+		return sorted
+	}
+	minGap := (sorted[len(sorted)-1] - sorted[0]) * 0.02
+	var out []float64
+	for _, t := range sorted {
+		if len(out) == 0 || t-out[len(out)-1] >= minGap {
+			out = append(out, t)
+			continue
+		}
+		if t == current {
+			out[len(out)-1] = t // keep the current threshold over its neighbour
+		}
+	}
+	// the current threshold may now crowd the next value; drop that one
+	for i := 0; i+1 < len(out); i++ {
+		if out[i] == current && out[i+1]-out[i] < minGap {
+			out = append(out[:i+1], out[i+2:]...)
+		}
+	}
+	return out
 }
 
 func roundSig(v float64, sig int) float64 {
