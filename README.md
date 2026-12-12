@@ -6,7 +6,9 @@
 
 **Backtest your Prometheus alerts.** Tell it when things actually broke. It tells you the quietest alert that would have caught them.
 
-📖 The story behind it: [Backtest your alerts: why raising the threshold is usually the wrong fix](DEVTO_ARTICLE_URL)
+**[▶ Try the live demo](https://adiac-dev.github.io/alert-tuner/)**: it runs in your browser, nothing to install.
+
+📖 The story behind it: [Backtest your alerts: why raising the threshold is usually the wrong fix](https://dev.to/adiac-dev/backtest-your-alerts-why-raising-the-threshold-is-usually-the-wrong-fix-59lb)
 
 <p align="center">
   <img src="docs/hero.png" alt="alert-tuner: from 161 to 1.2 alerts per week, still catching 5 of 5 real incidents" width="900">
@@ -29,7 +31,9 @@ HighCPU: backtested on 30d of history (5 real incidents)
 
 ## Try it in 10 seconds
 
-No Prometheus needed:
+**In your browser:** open the [live demo](https://adiac-dev.github.io/alert-tuner/). It's the real backtest engine compiled to WebAssembly, running on synthetic data.
+
+**On your machine** (no Prometheus needed):
 
 ```bash
 # macOS / Linux
@@ -74,6 +78,8 @@ alert-tuner demo --ui
 alert-tuner backtest --prometheus-url http://prometheus:9090 --rules rules.yml --alert HighCPU --incidents incidents.csv --ui
 ```
 
+Want to see it first? The [live demo](https://adiac-dev.github.io/alert-tuner/) is this same view, running in your browser.
+
 Filter by what you can live with (pages per week, incidents caught, detection delay, false alarms), click any option to see on a timeline which incidents it would have caught and every page it would have sent, try any threshold and `for:` you like, and copy the result as a ready-to-paste rule.
 
 <p align="center">
@@ -87,6 +93,8 @@ Burn-rate alerts are thresholds too: 14.4x or 6x? Try it:
 ```bash
 alert-tuner demo --scenario slo
 ```
+
+Or open it in the [live demo](https://adiac-dev.github.io/alert-tuner/?scenario=slo).
 
 <p align="center">
   <img src="docs/slo-burn-rate.png" alt="Burn rate over 30 days: a 14.4x page catches the outage and the bad deploy but misses the degraded replica and the slow burn" width="900">
@@ -156,6 +164,7 @@ Fine-tuning (`--thresholds`, `--for-values`, `--step`, `--lead`, auth `--header`
 - [ ] Import incidents straight from Alertmanager / PagerDuty / Opsgenie
 - [ ] Backtest every alert in a rules file and rank them by noise
 - [x] Interactive view (`--ui`)
+- [x] Live demo in the browser (WebAssembly)
 
 ## Contributing
 
