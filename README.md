@@ -22,6 +22,14 @@ go install github.com/adiac-dev/alert-tuner@latest
 ```
 Windows: grab the `.zip` from the [Releases page](https://github.com/adiac-dev/alert-tuner/releases).
 
+### Verify the binary
+
+Every release is built by GitHub Actions and has a signed build-provenance attestation:
+
+```bash
+gh attestation verify alert-tuner_darwin_arm64.tar.gz -R adiac-dev/alert-tuner
+```
+
 The demo uses 30 days of synthetic CPU data for 3 nodes: a daily load cycle, frequent 1–3 minute spikes nobody needs to be woken up for, four sharp incidents and one slow burn.
 
 Don't trust the demo? **[Reproduce it on a real Prometheus](examples/lab/)** with incidents you create yourself.
@@ -45,6 +53,13 @@ Incidents caught (of 5)  (rows: threshold, columns: for)
 
   * current setting   [x] recommended
 ```
+
+### SLO burn-rate alerts
+
+Burn-rate alerts are thresholds too: 14.4x or 6x? 5m or 1h window? Try:
+
+```bash
+alert-tuner demo --scenario slo
 
 Look at the bottom rows: the instinctive fix, *"just raise the threshold to 94"*, cuts noise but **misses the slow-burn incident**. The real fix is a `for:` duration. That's the kind of thing you only see when you replay history against real incidents.
 
