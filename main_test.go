@@ -128,3 +128,16 @@ func TestDemoRuns(t *testing.T) {
 		t.Fatalf("demo output:\n%s", stdout.String())
 	}
 }
+
+func TestDemoSLORuns(t *testing.T) {
+	var stdout, stderr strings.Builder
+	if err := runDemo([]string{"--scenario", "slo"}, &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stdout.String(), "> 14.4") || !strings.Contains(stdout.String(), "Recommended") {
+		t.Fatalf("slo demo output:\n%s", stdout.String())
+	}
+	if err := runDemo([]string{"--scenario", "nope"}, &stdout, &stderr); err == nil {
+		t.Fatal("expected error for unknown scenario")
+	}
+}

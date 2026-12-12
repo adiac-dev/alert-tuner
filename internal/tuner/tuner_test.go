@@ -335,3 +335,33 @@ func TestAutoThresholdsSaturatedTail(t *testing.T) {
 		t.Fatalf("want several thresholds between 80 and 100, got %v", got)
 	}
 }
+
+func TestDemoSLOScenario(t *testing.T) {
+	end := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	series, incidents := DemoSLOData(end, time.Minute)
+	cmp, err := ParseComparison(DemoSLOQuery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmp.Op != ">" || cmp.Threshold != 14.4 || !strings.Contains(cmp.Query, `code=~"5.."`) {
+		t.Fatalf("parsed %+v", cmp)
+	}
+	rep, err := Sweep(series, Options{
+		Cmp: cmp, Thresholds: DemoSLOThresholds,
+		Fors:  []time.Duration{0, 5 * time.Minute, 15 * time.Minute},
+		Step:  time.Minute,
+		Start: time.UnixMilli(series[0].T[0]), End: time.UnixMilli(series[0].T[len(series[0].T)-1]),
+		Incidents: incidents, Lead: 15 * time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, rec := rep.Results[rep.Current], rep.Results[rep.Recommended]
+	// The point of the scenario: a fast-burn page alone misses the slow burns.
+	if cur.Caught >= len(incidents) {
+		t.Fatalf("14.4x should miss the slow incidents, caught %d/%d", cur.Caught, len(incidents))
+	}
+	if rec.Caught != len(incidents) || rec.Threshold >= 14.4 {
+		t.Fatalf("recommendation should catch all with a lower burn rate: %+v", rec)
+	}
+}

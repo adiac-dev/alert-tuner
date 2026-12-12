@@ -191,26 +191,57 @@ func runDemo(args []string, stdout, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	var c common
 	c.register(fs)
+	scenario := fs.String("scenario", "cpu", `demo scenario: "cpu" (noisy CPU alert) or "slo" (SLO burn-rate alert)`)
 	noIncidents := fs.Bool("no-incidents", false, "ignore the demo's known incidents (shows budget-only mode)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	step := time.Minute
-	series, incidents := tuner.DemoData(time.Now().UTC(), step)
 	if c.incidents != "" {
 		return fmt.Errorf("demo uses its own incidents; use sweep for your data")
 	}
-	cmp, err := tuner.ParseComparison(tuner.DemoQuery)
+	thresholdsSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "thresholds" {
+			thresholdsSet = true
+		}
+	})
+
+	step := time.Minute
+	var (
+		series    []tuner.Series
+		incidents []tuner.Incident
+		query     string
+		name      string
+	)
+	switch *scenario {
+	case "cpu":
+		series, incidents = tuner.DemoData(time.Now().UTC(), step)
+		query, name = tuner.DemoQuery, "HighCPU (demo)"
+		fmt.Fprintln(stderr, "demo: 30 days of synthetic CPU data for 3 nodes, with 5 known incidents and lots of short spikes.")
+	case "slo":
+		series, incidents = tuner.DemoSLOData(time.Now().UTC(), step)
+		query, name = tuner.DemoSLOQuery, "CheckoutErrorBudgetBurn (demo)"
+		if !thresholdsSet {
+			parts := make([]string, len(tuner.DemoSLOThresholds))
+			for i, t := range tuner.DemoSLOThresholds {
+				parts[i] = strconv.FormatFloat(t, 'f', -1, 64)
+			}
+			c.thresholds = strings.Join(parts, ",")
+		}
+		fmt.Fprintln(stderr, "demo: 30 days of synthetic burn-rate data for a 99.9% SLO, with deploy blips and 4 incidents (outage to slow burn).")
+	default:
+		return fmt.Errorf("--scenario must be cpu or slo")
+	}
+	cmp, err := tuner.ParseComparison(query)
 	if err != nil {
 		return err
 	}
 	if *noIncidents {
 		incidents = nil
 	}
-	fmt.Fprintln(stderr, "demo: 30 days of synthetic CPU data for 3 nodes, with 5 known incidents and lots of short spikes.")
 	start := time.UnixMilli(series[0].T[0]).UTC()
 	end := time.UnixMilli(series[0].T[len(series[0].T)-1]).UTC()
-	return sweepAndWriteWith(series, "HighCPU (demo)", cmp, 0, step, start, end, c, incidents, stdout)
+	return sweepAndWriteWith(series, name, cmp, 0, step, start, end, c, incidents, stdout)
 }
 
 func sweepAndWrite(series []tuner.Series, name string, cmp tuner.Comparison, curFor, step time.Duration,
