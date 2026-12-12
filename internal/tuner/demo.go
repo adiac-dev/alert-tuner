@@ -153,3 +153,53 @@ func DemoSLOData(end time.Time, step time.Duration) ([]Series, []Incident) {
 	}
 	return []Series{s}, incidents
 }
+
+// DefaultFors are the for: durations tried unless the user picks others.
+var DefaultFors = []time.Duration{0, time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 15 * time.Minute, 30 * time.Minute}
+
+// DemoScenario is one built-in demo: synthetic history plus the alert to tune.
+type DemoScenario struct {
+	Name, Query, Description string
+	Series                   []Series
+	Incidents                []Incident
+	Thresholds               []float64 // nil means auto
+}
+
+// Demo returns a built-in scenario ("cpu" or "slo") ending at end.
+func Demo(scenario string, end time.Time) (DemoScenario, error) {
+	switch scenario {
+	case "cpu":
+		s, inc := DemoData(end, time.Minute)
+		return DemoScenario{Name: "HighCPU (demo)", Query: DemoQuery, Series: s, Incidents: inc,
+			Description: "30 days of synthetic CPU data for 3 nodes, with 5 known incidents and lots of short spikes."}, nil
+	case "slo":
+		s, inc := DemoSLOData(end, time.Minute)
+		return DemoScenario{Name: "CheckoutErrorBudgetBurn (demo)", Query: DemoSLOQuery, Series: s, Incidents: inc,
+			Thresholds:  append([]float64(nil), DemoSLOThresholds...),
+			Description: "30 days of synthetic burn-rate data for a 99.9% SLO, with deploy blips and 4 incidents (outage to slow burn)."}, nil
+	}
+	return DemoScenario{}, fmt.Errorf("scenario must be cpu or slo")
+}
+
+// DemoReport runs a scenario with the default settings, as `alert-tuner demo` does.
+func DemoReport(scenario string, end time.Time) (Report, []Series, error) {
+	d, err := Demo(scenario, end)
+	if err != nil {
+		return Report{}, nil, err
+	}
+	cmp, err := ParseComparison(d.Query)
+	if err != nil {
+		return Report{}, nil, err
+	}
+	thr := d.Thresholds
+	if thr == nil {
+		thr = AutoThresholds(d.Series, cmp)
+	}
+	rep, err := Sweep(d.Series, Options{
+		AlertName: d.Name, Cmp: cmp, Thresholds: thr, Fors: append([]time.Duration(nil), DefaultFors...),
+		Step: time.Minute, Start: time.UnixMilli(d.Series[0].T[0]).UTC(),
+		End:       time.UnixMilli(d.Series[0].T[len(d.Series[0].T)-1]).UTC(),
+		Incidents: d.Incidents, Lead: 15 * time.Minute,
+	})
+	return rep, d.Series, err
+}

@@ -266,31 +266,19 @@ func runDemo(args []string, stdout, stderr io.Writer) error {
 	})
 
 	step := time.Minute
-	var (
-		series    []tuner.Series
-		incidents []tuner.Incident
-		query     string
-		name      string
-	)
-	switch *scenario {
-	case "cpu":
-		series, incidents = tuner.DemoData(time.Now().UTC(), step)
-		query, name = tuner.DemoQuery, "HighCPU (demo)"
-		fmt.Fprintln(stderr, "demo: 30 days of synthetic CPU data for 3 nodes, with 5 known incidents and lots of short spikes.")
-	case "slo":
-		series, incidents = tuner.DemoSLOData(time.Now().UTC(), step)
-		query, name = tuner.DemoSLOQuery, "CheckoutErrorBudgetBurn (demo)"
-		if !thresholdsSet {
-			parts := make([]string, len(tuner.DemoSLOThresholds))
-			for i, t := range tuner.DemoSLOThresholds {
-				parts[i] = strconv.FormatFloat(t, 'f', -1, 64)
-			}
-			c.thresholds = strings.Join(parts, ",")
-		}
-		fmt.Fprintln(stderr, "demo: 30 days of synthetic burn-rate data for a 99.9% SLO, with deploy blips and 4 incidents (outage to slow burn).")
-	default:
+	d, err := tuner.Demo(*scenario, time.Now().UTC())
+	if err != nil {
 		return fmt.Errorf("--scenario must be cpu or slo")
 	}
+	if d.Thresholds != nil && !thresholdsSet {
+		parts := make([]string, len(d.Thresholds))
+		for i, t := range d.Thresholds {
+			parts[i] = strconv.FormatFloat(t, 'f', -1, 64)
+		}
+		c.thresholds = strings.Join(parts, ",")
+	}
+	fmt.Fprintln(stderr, "demo: "+d.Description)
+	series, incidents, query, name := d.Series, d.Incidents, d.Query, d.Name
 	cmp, err := tuner.ParseComparison(query)
 	if err != nil {
 		return err

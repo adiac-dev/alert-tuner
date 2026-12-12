@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/adiac-dev/alert-tuner/internal/api"
 	"github.com/adiac-dev/alert-tuner/internal/tuner"
 )
 
@@ -51,10 +52,17 @@ func get(t *testing.T, h http.Handler, url string, v any) *httptest.ResponseReco
 
 // The page must work offline: no scripts, styles, fonts or images from the network.
 func TestPageIsSelfContained(t *testing.T) {
-	if m := regexp.MustCompile(`(?i)(src|href)\s*=\s*["']https?://`).FindString(string(page)); m != "" {
-		t.Fatalf("page loads from the network: %s", m)
+	// Links the visitor can click are fine; resources the page loads are not.
+	for _, re := range []string{
+		`(?i)<(script|img|iframe|link|source|video|audio|embed|object)\b[^>]*\b(src|href|data)\s*=\s*["']?(https?:)?//`,
+		`(?i)url\(\s*["']?(https?:)?//`,
+		`(?i)fetch\(\s*["'](https?:)?//`,
+	} {
+		if m := regexp.MustCompile(re).FindString(string(Page)); m != "" {
+			t.Fatalf("page loads from the network: %s", m)
+		}
 	}
-	if strings.Contains(string(page), "@import") {
+	if strings.Contains(string(Page), "@import") {
 		t.Fatal("page imports external CSS")
 	}
 	rec := get(t, Handler(demoData(t)), "/", nil)
@@ -67,13 +75,13 @@ func TestPageIsSelfContained(t *testing.T) {
 func TestInspectMatchesReport(t *testing.T) {
 	d := demoData(t)
 	h := Handler(d)
-	var rep reportJSON
+	var rep api.ReportJSON
 	get(t, h, "/api/report", &rep)
 	if rep.Today < 0 || rep.Suggested < 0 || len(rep.Incidents) != 5 || len(rep.Results) == 0 {
 		t.Fatalf("report: today=%d suggested=%d incidents=%d results=%d", rep.Today, rep.Suggested, len(rep.Incidents), len(rep.Results))
 	}
 	for _, r := range rep.Results {
-		var in inspectJSON
+		var in api.InspectJSON
 		get(t, h, "/api/inspect?threshold="+strconv.FormatFloat(r.Threshold, 'f', -1, 64)+"&for="+r.For, &in)
 		if in.Result.Alerts != r.Alerts || in.Result.Caught != r.Caught || in.Result.FalseAlarms != r.FalseAlarms {
 			t.Fatalf("%v for %s: grid %+v vs inspect %+v", r.Threshold, r.For, r, in.Result)
@@ -100,7 +108,7 @@ func TestInspectMatchesReport(t *testing.T) {
 
 func TestInspectAnySetting(t *testing.T) {
 	h := Handler(demoData(t))
-	var in inspectJSON
+	var in api.InspectJSON
 	get(t, h, "/api/inspect?threshold=86.5&for=7m", &in)
 	if in.Result.Threshold != 86.5 || in.Result.ForMs != (7*time.Minute).Milliseconds() {
 		t.Fatalf("got %+v", in.Result)
@@ -116,7 +124,7 @@ func TestInspectAnySetting(t *testing.T) {
 func TestSeriesOverviewAndZoom(t *testing.T) {
 	d := demoData(t)
 	h := Handler(d)
-	var all seriesJSON
+	var all api.SeriesJSON
 	get(t, h, "/api/series", &all)
 	if len(all.Series) != 3 || all.Envelope {
 		t.Fatalf("overview: %d series, envelope=%v", len(all.Series), all.Envelope)
@@ -127,7 +135,7 @@ func TestSeriesOverviewAndZoom(t *testing.T) {
 	// zooming into one hour returns full one-minute resolution
 	from := d.Series[0].T[1000]
 	to := from + time.Hour.Milliseconds()
-	var zoom seriesJSON
+	var zoom api.SeriesJSON
 	get(t, h, "/api/series?from="+itoa(from)+"&to="+itoa(to), &zoom)
 	if n := len(zoom.Series[0].T); n < 55 || n > 61 {
 		t.Fatalf("zoom: want ~61 points at 1m, got %d", n)

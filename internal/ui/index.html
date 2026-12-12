@@ -90,14 +90,30 @@ pre.rule { background: var(--surface-2); border-radius: 8px; padding: 10px 12px;
 .tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); padding: 7px 9px; border-radius: 7px;
   font-size: 12px; line-height: 1.35; z-index: 10; display: none; max-width: 280px; }
 .empty { color: var(--text-2); padding: 18px 0; }
+.demobar { display: none; background: var(--accent-soft); border-bottom: 1px solid var(--border); padding: 10px 28px; }
+.demobar .row { justify-content: space-between; }
+.demobar a { color: var(--accent); font-weight: 600; text-decoration: none; }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--surface);
   padding: 8px 14px; border-radius: 8px; display: none; }
 </style>
 </head>
 <body>
+<div class="demobar" id="demoBar">
+  <div class="row">
+    <div><b>Live demo</b> on synthetic data, running entirely in your browser. To backtest <i>your</i> alerts, run
+      <code>alert-tuner backtest … --ui</code> locally: nothing leaves your machine.</div>
+    <div class="row"><a href="https://github.com/adiac-dev/alert-tuner#try-it-in-10-seconds">Install</a>
+      <a href="https://github.com/adiac-dev/alert-tuner">★ GitHub</a></div>
+  </div>
+</div>
 <header>
   <div class="brand">alert-tuner · backtest</div>
-  <h1 id="title">Loading…</h1>
+  <div class="row" style="justify-content:space-between">
+    <h1 id="title">Loading…</h1>
+    <div class="tabs" id="scenarioTabs" style="display:none">
+      <button data-s="cpu">Noisy CPU alert</button><button data-s="slo">SLO burn rate</button>
+    </div>
+  </div>
   <div class="sub" id="subtitle"></div>
 </header>
 <main>
@@ -180,10 +196,38 @@ pre.rule { background: var(--surface-2); border-radius: 8px; padding: 10px 12px;
 <div class="tip" id="tip"></div>
 <div class="toast" id="toast"></div>
 
+<!--STATIC-->
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const S = { rep: null, ser: null, zser: null, sel: null, insp: null, metric: "pages", zoom: null, pwSteps: [] };
+const S = { rep: null, ser: null, zser: null, sel: null, insp: null, metric: "pages", zoom: null, pwSteps: [],
+            scenario: new URLSearchParams(location.search).get("scenario") === "slo" ? "slo" : "cpu" };
+
+// The local --ui server answers /api/* over HTTP. The public demo has no
+// server: the same Go code runs as WebAssembly in the page.
+let wasmReady = null;
+function startWasm() {
+  if (!wasmReady) wasmReady = (async () => {
+    const go = new Go();
+    let inst;
+    try { inst = (await WebAssembly.instantiateStreaming(fetch("alert-tuner.wasm"), go.importObject)).instance; }
+    catch { inst = (await WebAssembly.instantiate(await (await fetch("alert-tuner.wasm")).arrayBuffer(), go.importObject)).instance; }
+    go.run(inst);
+  })();
+  return wasmReady;
+}
+async function api(path) {
+  if (window.AT_STATIC) {
+    await startWasm();
+    await new Promise(r => setTimeout(r, 0));
+    const v = JSON.parse(globalThis.alertTunerAPI(S.scenario, path));
+    if (v && v.error) throw new Error(v.error);
+    return v;
+  }
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
 const MIN = 60000;
 
 // ---------- formatting -------------------------------------------------------
@@ -271,8 +315,7 @@ function setupFilters() {
   $("incFilters").style.display = hasInc() ? "" : "none";
   $("minCaught").innerHTML = Array.from({ length: n + 1 }, (_, i) => n - i)
     .map(k => `<option value="${k}">${k === n ? `all ${n}` : k === 0 ? "any" : k}</option>`).join("");
-  $("minCaught").value = "0";
-  for (const id of ["pw", "minCaught", "maxDelay", "maxFA"]) $(id).addEventListener("input", () => { renderFilterVal(); renderHeat(); renderMatch(); });
+  $("minCaught").value = "0"; $("maxDelay").value = ""; $("maxFA").value = "";
   renderFilterVal();
 }
 function renderFilterVal() { const v = S.pwSteps[$("pw").value]; $("pwVal").textContent = v === null ? "any" : rate(v); }
@@ -373,9 +416,8 @@ function compare(a, b) {
 async function select(r) {
   S.sel = { threshold: r.threshold, forMs: r.forMs, for: r.for };
   $("wiThr").value = num(r.threshold); $("wiFor").value = r.for;
-  const res = await fetch(`/api/inspect?threshold=${encodeURIComponent(r.threshold)}&for=${encodeURIComponent(r.for)}`);
-  if (!res.ok) { $("wiErr").textContent = await res.text(); return; }
-  S.insp = await res.json();
+  try { S.insp = await api(`/api/inspect?threshold=${encodeURIComponent(r.threshold)}&for=${encodeURIComponent(r.for)}`); }
+  catch (e) { $("wiErr").textContent = e.message; return; }
   $("wiErr").textContent = "";
   renderCards(); renderHeat(); renderChart(); renderIncidents(); renderRule();
 }
@@ -384,7 +426,7 @@ async function select(r) {
 // Zooming refetches the window at full resolution; the overview is downsampled.
 async function setZoom(z) {
   S.zoom = z; S.zser = null;
-  if (z) S.zser = await fetch(`/api/series?from=${Math.floor(z[0])}&to=${Math.ceil(z[1])}`).then(r => r.json());
+  if (z) S.zser = await api(`/api/series?from=${Math.floor(z[0])}&to=${Math.ceil(z[1])}`);
   renderChart();
 }
 const view = () => (S.zoom && S.zser) ? S.zser : S.ser;
@@ -552,11 +594,17 @@ function tip(e, html) { const t = $("tip"); t.innerHTML = html; t.style.display 
 function untip() { $("tip").style.display = "none"; }
 function toast(s) { const t = $("toast"); t.textContent = s; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 1800); }
 $("zoomReset").onclick = () => setZoom(null);
+for (const id of ["pw", "minCaught", "maxDelay", "maxFA"]) $(id).addEventListener("input", () => { renderFilterVal(); renderHeat(); renderMatch(); });
 $("logScale").onchange = () => renderChart();
 let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => S.insp && renderChart(), 120); });
 
-(async function init() {
-  const [rep, ser] = await Promise.all([fetch("/api/report").then(r => r.json()), fetch("/api/series").then(r => r.json())]);
+async function load() {
+  S.sel = S.insp = S.zoom = S.zser = null; S.metric = "pages";
+  $("title").textContent = "Running the backtest…";
+  $("subtitle").textContent = window.AT_STATIC ? "Simulating 30 days of alerts in your browser. This takes a second." : "";
+  let rep, ser;
+  try { [rep, ser] = [await api("/api/report"), await api("/api/series")]; }
+  catch (e) { $("title").textContent = "Could not load the backtest"; $("subtitle").textContent = e.message; return; }
   S.rep = rep; S.ser = ser;
   const span = Math.round((rep.end - rep.start) / 86400e3);
   $("title").textContent = rep.alert || "alert";
@@ -564,10 +612,24 @@ let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTime
   document.title = `${rep.alert || "alert"} · alert-tuner`;
   // log scale by default when the data spans orders of magnitude (e.g. burn rates)
   const all = ser.series.flatMap(s => s.v).filter(v => v > 0).sort((a, b) => a - b);
-  if (all.length && all[all.length - 1] / all[Math.floor(all.length / 2)] > 20) $("logScale").checked = true;
+  $("logScale").checked = all.length > 0 && all[all.length - 1] / all[Math.floor(all.length / 2)] > 20;
   setupFilters(); renderTabs(); renderMatch();
   await select(rep.results[rep.suggested >= 0 ? rep.suggested : rep.today]);
-})();
+}
+
+if (window.AT_STATIC) {
+  $("demoBar").style.display = "block";
+  $("scenarioTabs").style.display = "";
+  const paint = () => $("scenarioTabs").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.s === S.scenario));
+  $("scenarioTabs").querySelectorAll("button").forEach(b => b.onclick = () => {
+    if (b.dataset.s === S.scenario) return;
+    S.scenario = b.dataset.s; paint();
+    history.replaceState(null, "", S.scenario === "slo" ? "?scenario=slo" : location.pathname);
+    load();
+  });
+  paint();
+}
+load();
 </script>
 </body>
 </html>
