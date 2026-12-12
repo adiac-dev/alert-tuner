@@ -6,7 +6,7 @@
 
 **Backtest your Prometheus alerts.** Tell it when things actually broke. It tells you the quietest alert that would have caught them.
 
-📖 **The story behind it:** [Backtest your alerts: why raising the threshold is usually the wrong fix](https://dev.to/adiac-dev/backtest-your-alerts-why-raising-the-threshold-is-usually-the-wrong-fix-59lb)
+📖 The story behind it: [Backtest your alerts: why raising the threshold is usually the wrong fix](DEVTO_ARTICLE_URL)
 
 <p align="center">
   <img src="docs/hero.png" alt="alert-tuner: from 161 to 1.2 alerts per week, still catching 5 of 5 real incidents" width="900">
@@ -63,7 +63,22 @@ start,end,name
 
 Without incidents, alert-tuner still shows how noisy the alert is, but it won't suggest a change: there's nothing to check a change against.
 
-Add `--details` to see every combination it tried, `--format markdown` for a PR comment, or `--format json` for CI.
+Add `--details` to see every combination it tried, `--ui` to explore them interactively, `--format markdown` for a PR comment, or `--format json` for CI.
+
+## Explore it visually
+
+Add `--ui` to any command to open an interactive view in your browser. It runs locally and nothing leaves your machine:
+
+```bash
+alert-tuner demo --ui
+alert-tuner backtest --prometheus-url http://prometheus:9090 --rules rules.yml --alert HighCPU --incidents incidents.csv --ui
+```
+
+Filter by what you can live with (pages per week, incidents caught, detection delay, false alarms), click any option to see on a timeline which incidents it would have caught and every page it would have sent, try any threshold and `for:` you like, and copy the result as a ready-to-paste rule.
+
+<p align="center">
+  <img src="docs/ui.png" alt="alert-tuner interactive view: today vs suggested, a heatmap of every option tried, filters, and a timeline" width="900">
+</p>
 
 ## SLO burn-rate alerts
 
@@ -116,6 +131,7 @@ Don't trust synthetic data? **[Reproduce it on a real Prometheus](examples/lab/)
 | `--incidents` | CSV of times things actually broke |
 | `--range` | How much history to backtest on (default `30d`) |
 | `--details` | Show every option tried |
+| `--ui` | Open the interactive view in your browser |
 | `--format` | `text`, `markdown` or `json` |
 
 Fine-tuning (`--thresholds`, `--for-values`, `--step`, `--lead`, auth `--header`…): run `alert-tuner backtest --help-advanced`.
@@ -139,6 +155,7 @@ Fine-tuning (`--thresholds`, `--for-values`, `--step`, `--lead`, auth `--header`
 - [ ] GitHub Action: comment on every PR that changes a rule
 - [ ] Import incidents straight from Alertmanager / PagerDuty / Opsgenie
 - [ ] Backtest every alert in a rules file and rank them by noise
+- [x] Interactive view (`--ui`)
 
 ## Contributing
 
