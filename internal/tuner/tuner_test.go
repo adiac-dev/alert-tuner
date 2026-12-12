@@ -181,16 +181,16 @@ func TestSweepRecommendsWithIncidents(t *testing.T) {
 
 	var b strings.Builder
 	rep.WriteMarkdown(&b)
-	if !strings.Contains(b.String(), "**Recommended**") {
+	if !strings.Contains(b.String(), "**Suggested**") {
 		t.Fatal("markdown missing recommendation")
 	}
 	b.Reset()
-	if err := rep.WriteJSON(&b); err != nil || !strings.Contains(b.String(), `"recommended": {`) {
+	if err := rep.WriteJSON(&b); err != nil || !strings.Contains(b.String(), `"suggested": {`) {
 		t.Fatalf("json: %v\n%s", err, b.String())
 	}
 }
 
-func TestSweepBudgetMode(t *testing.T) {
+func TestNoIncidentsMeansNoRecommendation(t *testing.T) {
 	cmp := Comparison{Query: "x", Op: ">", Threshold: 10}
 	vals := make([]float64, 7*24*60)
 	for i := range vals {
@@ -198,19 +198,23 @@ func TestSweepBudgetMode(t *testing.T) {
 			vals[i] = 50
 		}
 	}
-	s := []Series{mkSeries(vals, nil)}
-	rep, err := Sweep(s, Options{
+	rep, err := Sweep([]Series{mkSeries(vals, nil)}, Options{
 		Cmp: cmp, Fors: []time.Duration{0, 5 * time.Minute}, Step: time.Minute,
-		Start: time.UnixMilli(0), End: time.UnixMilli(int64(len(vals)) * 60_000), MaxPerWeek: 2,
+		Start: time.UnixMilli(0), End: time.UnixMilli(int64(len(vals)) * 60_000),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rep.Results[rep.Current].Alerts != 17 {
-		t.Fatalf("current alerts: %d", rep.Results[rep.Current].Alerts)
+		t.Fatalf("today's alerts: %d", rep.Results[rep.Current].Alerts)
 	}
-	if rec := rep.Results[rep.Recommended]; rec.For != 5*time.Minute || rec.Alerts != 0 {
-		t.Fatalf("recommended: %+v", rec)
+	if rep.Recommended != -1 {
+		t.Fatalf("without incidents nothing should be suggested, got %+v", rep.Results[rep.Recommended])
+	}
+	var b strings.Builder
+	rep.WriteText(&b, false)
+	if !strings.Contains(b.String(), "--incidents") {
+		t.Fatalf("should ask for incidents:\n%s", b.String())
 	}
 }
 
@@ -376,5 +380,35 @@ func TestThinKeepsCurrentAndDropsNearDuplicates(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("got %v, want %v", got, want)
 		}
+	}
+}
+
+func TestSuggestionWording(t *testing.T) {
+	d := func(m int) *time.Duration { x := time.Duration(m) * time.Minute; return &x }
+	incs := make([]Incident, 4)
+	base := Options{Cmp: Comparison{Op: ">", Threshold: 85}, Incidents: incs}
+	cases := []struct {
+		cur, rec Result
+		want     string
+	}{
+		{Result{Threshold: 85, Alerts: 692, PerWeek: 161, Caught: 4, MedianDelay: d(0)},
+			Result{Threshold: 85, For: 10 * time.Minute, Alerts: 5, PerWeek: 1.2, Caught: 4, MedianDelay: d(10)},
+			`Add "for: 10m": 99% fewer pages, no incident missed, detection ~10m slower.`},
+		{Result{Threshold: 14.4, Alerts: 2, PerWeek: 0.5, Caught: 2},
+			Result{Threshold: 4, For: 15 * time.Minute, Alerts: 15, PerWeek: 3.5, Caught: 4},
+			`Lower the threshold to 4 and add "for: 15m": pages go from 0.5 to 3.5 a week, catches all 4 incidents (today: 2).`},
+		{Result{Threshold: 80, For: 5 * time.Minute, Alerts: 30, PerWeek: 7, Caught: 3},
+			Result{Threshold: 90, For: 5 * time.Minute, Alerts: 10, PerWeek: 2.3, Caught: 3},
+			`Raise the threshold to 90: 67% fewer pages, catches 3 of 4 incidents (today: 3).`},
+	}
+	for _, c := range cases {
+		rep := Report{Options: base, Results: []Result{c.cur, c.rec}, Current: 0, Recommended: 1}
+		if got := rep.Suggestion(); got != c.want {
+			t.Errorf("\n got: %s\nwant: %s", got, c.want)
+		}
+	}
+	same := Report{Options: base, Results: []Result{{Threshold: 85}}, Current: 0, Recommended: 0}
+	if !strings.Contains(same.Suggestion(), "already the best") {
+		t.Errorf("same: %s", same.Suggestion())
 	}
 }

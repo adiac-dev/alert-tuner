@@ -84,7 +84,7 @@ func TestSweepEndToEnd(t *testing.T) {
 	os.WriteFile(incFile, []byte(csv.String()), 0o644)
 
 	var stdout, stderr strings.Builder
-	err := runSweep([]string{
+	err := runBacktest([]string{
 		"--prometheus-url", srv.URL, "--rules", rules, "--alert", "HighCPU",
 		"--incidents", incFile, "--end", end.Format(time.RFC3339), "--range", "30d",
 		"--header", "Authorization: Bearer s3cret", "--format", "json",
@@ -96,24 +96,24 @@ func TestSweepEndToEnd(t *testing.T) {
 		t.Fatalf("expected chunked queries, got %d calls", calls)
 	}
 	var out struct {
-		Series      int `json:"series"`
-		Recommended struct {
+		Series    int `json:"series"`
+		Suggested struct {
 			Caught int    `json:"incidents_caught"`
 			For    string `json:"for"`
-		} `json:"recommended"`
-		Current struct {
+		} `json:"suggested"`
+		Today struct {
 			Alerts int `json:"alerts"`
-		} `json:"current"`
+		} `json:"today"`
 	}
 	if err := json.Unmarshal([]byte(stdout.String()), &out); err != nil {
 		t.Fatalf("%v\n%s", err, stdout.String())
 	}
-	if out.Series != 3 || out.Recommended.Caught != len(incidents) || out.Recommended.For == "0s" || out.Current.Alerts < 100 {
+	if out.Series != 3 || out.Suggested.Caught != len(incidents) || out.Suggested.For == "0s" || out.Today.Alerts < 100 {
 		t.Fatalf("unexpected result: %+v", out)
 	}
 
 	// auth errors surface Prometheus' message
-	err = runSweep([]string{"--prometheus-url", srv.URL, "--expr", "x > 1"}, &stdout, &stderr)
+	err = runBacktest([]string{"--prometheus-url", srv.URL, "--expr", "x > 1"}, &stdout, &stderr)
 	if err == nil || !strings.Contains(err.Error(), "missing token") {
 		t.Fatalf("expected auth error, got %v", err)
 	}
@@ -124,7 +124,7 @@ func TestDemoRuns(t *testing.T) {
 	if err := runDemo(nil, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout.String(), "Recommended") || !strings.Contains(stdout.String(), "same incident coverage") {
+	if !strings.Contains(stdout.String(), "Suggested") || !strings.Contains(stdout.String(), "no incident missed") {
 		t.Fatalf("demo output:\n%s", stdout.String())
 	}
 }
@@ -134,10 +134,32 @@ func TestDemoSLORuns(t *testing.T) {
 	if err := runDemo([]string{"--scenario", "slo"}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout.String(), "> 14.4") || !strings.Contains(stdout.String(), "Recommended") {
+	if !strings.Contains(stdout.String(), "> 14.4") || !strings.Contains(stdout.String(), "Suggested") {
 		t.Fatalf("slo demo output:\n%s", stdout.String())
 	}
 	if err := runDemo([]string{"--scenario", "nope"}, &stdout, &stderr); err == nil {
 		t.Fatal("expected error for unknown scenario")
+	}
+}
+
+func TestNoDataHintForRatios(t *testing.T) {
+	if m := noDataMessage(`sum(rate(errors[5m])) / sum(rate(total[5m]))`); !strings.Contains(m, "or vector(0)") {
+		t.Fatalf("ratio query should get the vector(0) hint: %s", m)
+	}
+	if m := noDataMessage(`node_load1`); strings.Contains(m, "hint") {
+		t.Fatalf("plain query should not get the hint: %s", m)
+	}
+}
+
+func TestHelpIsShortAndAdvancedIsComplete(t *testing.T) {
+	var out, errb strings.Builder
+	_ = runBacktest([]string{"-h"}, &out, &errb)
+	if strings.Contains(errb.String(), "--for-values") || !strings.Contains(errb.String(), "--incidents") {
+		t.Fatalf("short help:\n%s", errb.String())
+	}
+	errb.Reset()
+	_ = runBacktest([]string{"--help-advanced"}, &out, &errb)
+	if !strings.Contains(errb.String(), "--for-values") || !strings.Contains(errb.String(), "--header") {
+		t.Fatalf("advanced help:\n%s", errb.String())
 	}
 }

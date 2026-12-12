@@ -25,7 +25,6 @@ type Options struct {
 	Start, End time.Time
 	Incidents  []Incident
 	Lead       time.Duration // an alert this long before an incident still counts as catching it
-	MaxPerWeek float64       // noise budget used when no incidents are given
 }
 
 // Result is the simulated outcome of one (threshold, for) combination.
@@ -351,49 +350,26 @@ func delayOrInf(d *time.Duration) time.Duration {
 	return *d
 }
 
+// recommend picks the setting that catches the most known incidents with the
+// fewest alerts. Without incidents there is nothing to check a setting
+// against, so it returns -1 and alert-tuner only reports the noise.
 func recommend(rs []Result, opt Options) (int, string) {
-	if len(rs) == 0 {
-		return -1, "no results"
+	if len(rs) == 0 || len(opt.Incidents) == 0 {
+		return -1, ""
+	}
+	maxCaught := 0
+	for _, r := range rs {
+		if r.Caught > maxCaught {
+			maxCaught = r.Caught
+		}
 	}
 	best := -1
-	if len(opt.Incidents) > 0 {
-		maxCaught := 0
-		for _, r := range rs {
-			if r.Caught > maxCaught {
-				maxCaught = r.Caught
-			}
-		}
-		for i, r := range rs {
-			if r.Caught != maxCaught {
-				continue
-			}
-			if best < 0 || better(r, rs[best], opt) {
-				best = i
-			}
-		}
-		return best, fmt.Sprintf("catches the most incidents (%d/%d) with the fewest alerts", maxCaught, len(opt.Incidents))
-	}
-
-	// No incidents: most sensitive setting that fits the noise budget.
 	for i, r := range rs {
-		if r.PerWeek > opt.MaxPerWeek {
-			continue
-		}
-		if best < 0 || r.Alerts > rs[best].Alerts ||
-			(r.Alerts == rs[best].Alerts && (r.For < rs[best].For ||
-				(r.For == rs[best].For && sensitivityKey(r, opt) < sensitivityKey(rs[best], opt)))) {
+		if r.Caught == maxCaught && (best < 0 || better(r, rs[best], opt)) {
 			best = i
 		}
 	}
-	if best >= 0 {
-		return best, fmt.Sprintf("most sensitive setting within the noise budget of %s alerts/week (add --incidents for a much better recommendation)", fmtNum(opt.MaxPerWeek))
-	}
-	for i, r := range rs {
-		if best < 0 || r.Alerts < rs[best].Alerts || (r.Alerts == rs[best].Alerts && r.For < rs[best].For) {
-			best = i
-		}
-	}
-	return best, fmt.Sprintf("nothing fits the noise budget of %s alerts/week; this is the quietest option in the grid", fmtNum(opt.MaxPerWeek))
+	return best, fmt.Sprintf("catches the most incidents (%d of %d) with the fewest alerts", maxCaught, len(opt.Incidents))
 }
 
 func better(a, b Result, opt Options) bool {
@@ -407,8 +383,4 @@ func better(a, b Result, opt Options) bool {
 		return a.For < b.For
 	}
 	return math.Abs(a.Threshold-opt.Cmp.Threshold) < math.Abs(b.Threshold-opt.Cmp.Threshold)
-}
-
-func sensitivityKey(r Result, opt Options) float64 {
-	return float64(opt.Cmp.Direction()) * r.Threshold
 }

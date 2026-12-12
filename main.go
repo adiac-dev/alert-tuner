@@ -1,6 +1,5 @@
-// alert-tuner finds the alert threshold and `for` duration that would have
-// caught your real incidents with the least noise, by replaying Prometheus
-// alerting rules over historical data.
+// alert-tuner backtests Prometheus alerting rules: tell it when things
+// actually broke, and it tells you the quietest alert that would have caught them.
 package main
 
 import (
@@ -20,21 +19,21 @@ import (
 
 var version = "dev"
 
-const usage = `alert-tuner: find the alert threshold that catches real incidents without the noise.
+const usage = `alert-tuner: backtest your Prometheus alerts.
+Tell it when things actually broke; it tells you the quietest alert that would have caught them.
 
 Usage:
-  alert-tuner sweep [flags]   Replay an alerting rule over history and recommend a setting
-  alert-tuner demo  [flags]   Run on built-in synthetic data (no Prometheus needed)
+  alert-tuner backtest [flags]   Replay an alert over your history and suggest a better rule
+  alert-tuner demo [flags]       Try it on built-in synthetic data (no Prometheus needed)
   alert-tuner version
 
 Examples:
   alert-tuner demo
-  alert-tuner sweep --prometheus-url http://localhost:9090 \
+  alert-tuner demo --scenario slo
+  alert-tuner backtest --prometheus-url http://localhost:9090 \
       --rules rules.yml --alert HighCPU --incidents incidents.csv
-  alert-tuner sweep --prometheus-url http://localhost:9090 \
-      --expr 'node_load1 > 4' --for 5m --range 14d --format markdown
 
-Run "alert-tuner sweep -h" for all flags.
+Run "alert-tuner backtest -h" for flags.
 `
 
 func main() {
@@ -44,8 +43,8 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
-	case "sweep":
-		err = runSweep(os.Args[2:], os.Stdout, os.Stderr)
+	case "backtest", "sweep": // sweep: name used before v0.3
+		err = runBacktest(os.Args[2:], os.Stdout, os.Stderr)
 	case "demo":
 		err = runDemo(os.Args[2:], os.Stdout, os.Stderr)
 	case "version", "--version", "-v":
@@ -65,23 +64,59 @@ func main() {
 	}
 }
 
-// common holds the flags shared by sweep and demo.
+// common holds the flags shared by backtest and demo.
 type common struct {
 	thresholds string
 	forValues  string
 	incidents  string
 	lead       string
-	maxPerWeek float64
 	format     string
+	details    bool
 }
 
 func (c *common) register(fs *flag.FlagSet) {
-	fs.StringVar(&c.thresholds, "thresholds", "auto", `thresholds to try: "auto" (from the data's distribution), a list "80,85,90", or a range "80:95:2.5"`)
-	fs.StringVar(&c.forValues, "for-values", "0s,1m,2m,5m,10m,15m,30m", "comma-separated `for` durations to try")
-	fs.StringVar(&c.incidents, "incidents", "", "CSV of known incidents (start,end[,name], RFC3339) the alert should catch")
-	fs.StringVar(&c.lead, "lead", "15m", "an alert firing up to this long before an incident still counts as catching it")
-	fs.Float64Var(&c.maxPerWeek, "max-per-week", 2, "noise budget (alerts per week) used when no incidents are given")
-	fs.StringVar(&c.format, "format", "text", "output format: text, markdown or json")
+	fs.StringVar(&c.incidents, "incidents", "", "CSV of times things actually broke: start,end[,name] (RFC3339)")
+	fs.BoolVar(&c.details, "details", false, "also show every option tried")
+	fs.StringVar(&c.format, "format", "text", "output: text, markdown (PR comments) or json (CI)")
+	fs.StringVar(&c.thresholds, "thresholds", "auto", `thresholds to try: "auto", a list "80,85,90" or a range "80:95:2.5"`)
+	fs.StringVar(&c.forValues, "for-values", "0s,1m,2m,5m,10m,15m,30m", "for: durations to try")
+	fs.StringVar(&c.lead, "lead", "15m", "an alert this long before an incident still counts as catching it")
+}
+
+// advanced flags are only listed by --help-advanced, to keep -h short.
+var advanced = map[string]bool{
+	"thresholds": true, "for-values": true, "lead": true, "step": true,
+	"end": true, "header": true, "timeout": true,
+}
+
+func setUsage(fs *flag.FlagSet, name string, args []string) bool {
+	showAll := false
+	for _, a := range args {
+		if a == "--help-advanced" || a == "-help-advanced" {
+			showAll = true
+		}
+	}
+	fs.Usage = func() {
+		out := fs.Output()
+		fmt.Fprintf(out, "Usage: alert-tuner %s [flags]\n\n", name)
+		fs.VisitAll(func(f *flag.Flag) {
+			if advanced[f.Name] && !showAll {
+				return
+			}
+			fmt.Fprintf(out, "  --%-16s %s", f.Name, f.Usage)
+			if f.DefValue != "" && f.DefValue != "false" {
+				fmt.Fprintf(out, " (default %s)", f.DefValue)
+			}
+			fmt.Fprintln(out)
+		})
+		if !showAll {
+			fmt.Fprintln(out, "\nRun with --help-advanced for tuning flags (thresholds, for: values, step, auth headers...).")
+		}
+	}
+	if showAll {
+		fs.Usage()
+	}
+	return showAll
 }
 
 type headerFlag []string
@@ -89,22 +124,25 @@ type headerFlag []string
 func (h *headerFlag) String() string     { return strings.Join(*h, ", ") }
 func (h *headerFlag) Set(v string) error { *h = append(*h, v); return nil }
 
-func runSweep(args []string, stdout, stderr io.Writer) error {
-	fs := flag.NewFlagSet("sweep", flag.ContinueOnError)
+func runBacktest(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("backtest", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var c common
 	c.register(fs)
-	promURL := fs.String("prometheus-url", os.Getenv("PROMETHEUS_URL"), "Prometheus-compatible API base URL (Prometheus, Thanos, Mimir, VictoriaMetrics); env PROMETHEUS_URL")
-	rulesFile := fs.String("rules", "", "Prometheus rules file to read the alert from")
-	alertName := fs.String("alert", "", "name of the alert in --rules")
-	exprFlag := fs.String("expr", "", "alert expression, e.g. 'node_load1 > 4' (overrides --rules)")
-	forFlag := fs.String("for", "", "current `for` of the alert (overrides the rules file)")
-	rangeFlag := fs.String("range", "30d", "how much history to replay")
+	promURL := fs.String("prometheus-url", os.Getenv("PROMETHEUS_URL"), "Prometheus, Thanos, Mimir or VictoriaMetrics URL (or env PROMETHEUS_URL)")
+	rulesFile := fs.String("rules", "", "rules file to read the alert from (with --alert)")
+	alertName := fs.String("alert", "", "alert name")
+	exprFlag := fs.String("expr", "", "alert expression instead of --rules, e.g. 'node_load1 > 4'")
+	forFlag := fs.String("for", "", "the alert's current for: (overrides the rules file)")
+	rangeFlag := fs.String("range", "30d", "how much history to backtest on")
 	endFlag := fs.String("end", "now", "end of the replay window (now, RFC3339 or unix seconds)")
 	stepFlag := fs.String("step", "1m", "evaluation interval to simulate (use your rule group's interval)")
 	timeout := fs.Duration("timeout", 5*time.Minute, "overall timeout for querying Prometheus")
 	var headers headerFlag
 	fs.Var(&headers, "header", `extra HTTP header for Prometheus, e.g. "Authorization: Bearer $TOKEN" (repeatable)`)
+	if setUsage(fs, "backtest", args) {
+		return flag.ErrHelp
+	}
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -175,15 +213,26 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	fmt.Fprintf(stderr, "replaying %s of %q at step %s...\n", tuner.FormatDuration(rng), oneLine(cmp.Query), tuner.FormatDuration(step))
+	fmt.Fprintf(stderr, "fetching %s of history for %q (step %s)...\n", tuner.FormatDuration(rng), oneLine(cmp.Query), tuner.FormatDuration(step))
 	series, err := src.QueryRange(ctx, cmp.Query, start, end, step)
 	if err != nil {
 		return err
 	}
 	if len(series) == 0 {
-		return fmt.Errorf("the query returned no data in this range; check the expression and --range")
+		return fmt.Errorf("%s", noDataMessage(cmp.Query))
 	}
 	return sweepAndWrite(series, rule.Name, cmp, rule.For, step, start, end, c, stdout)
+}
+
+// noDataMessage explains an empty result, including the most common cause for
+// ratio queries: with zero errors the numerator is empty rather than 0.
+func noDataMessage(query string) string {
+	msg := "the query returned no data in this range; check the expression and --range"
+	if strings.Contains(query, "/") && !strings.Contains(query, "vector(0)") {
+		msg += "\nhint: a ratio like errors/total has no data whenever there were zero errors. " +
+			"Wrap the numerator: (sum(rate(errors[5m])) or vector(0)) / sum(rate(total[5m]))"
+	}
+	return msg
 }
 
 func runDemo(args []string, stdout, stderr io.Writer) error {
@@ -192,12 +241,14 @@ func runDemo(args []string, stdout, stderr io.Writer) error {
 	var c common
 	c.register(fs)
 	scenario := fs.String("scenario", "cpu", `demo scenario: "cpu" (noisy CPU alert) or "slo" (SLO burn-rate alert)`)
-	noIncidents := fs.Bool("no-incidents", false, "ignore the demo's known incidents (shows budget-only mode)")
+	if setUsage(fs, "demo", args) {
+		return flag.ErrHelp
+	}
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if c.incidents != "" {
-		return fmt.Errorf("demo uses its own incidents; use sweep for your data")
+		return fmt.Errorf("demo uses its own incidents; use backtest for your data")
 	}
 	thresholdsSet := false
 	fs.Visit(func(f *flag.Flag) {
@@ -235,9 +286,6 @@ func runDemo(args []string, stdout, stderr io.Writer) error {
 	cmp, err := tuner.ParseComparison(query)
 	if err != nil {
 		return err
-	}
-	if *noIncidents {
-		incidents = nil
 	}
 	start := time.UnixMilli(series[0].T[0]).UTC()
 	end := time.UnixMilli(series[0].T[len(series[0].T)-1]).UTC()
@@ -284,14 +332,14 @@ func sweepAndWriteWith(series []tuner.Series, name string, cmp tuner.Comparison,
 	rep, err := tuner.Sweep(series, tuner.Options{
 		AlertName: name, Cmp: cmp, CurrentFor: curFor,
 		Thresholds: thresholds, Fors: fors, Step: step,
-		Start: start, End: end, Incidents: incidents, Lead: lead, MaxPerWeek: c.maxPerWeek,
+		Start: start, End: end, Incidents: incidents, Lead: lead,
 	})
 	if err != nil {
 		return err
 	}
 	switch c.format {
 	case "text":
-		rep.WriteText(w)
+		rep.WriteText(w, c.details)
 	case "markdown", "md":
 		rep.WriteMarkdown(w)
 	case "json":
