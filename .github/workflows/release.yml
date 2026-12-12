@@ -5,7 +5,10 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: write          # create the GitHub Release
+  id-token: write          # sign the attestation
+  attestations: write      # store the attestation
+  artifact-metadata: write
 
 jobs:
   release:
@@ -25,3 +28,7 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-checksums: dist/checksums.txt
