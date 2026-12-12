@@ -6,6 +6,8 @@
 
 **Backtest your Prometheus alerts.** Tell it when things actually broke. It tells you the quietest alert that would have caught them.
 
+📖 **The story behind it:** [Backtest your alerts: why raising the threshold is usually the wrong fix](https://dev.to/adiac-dev/backtest-your-alerts-why-raising-the-threshold-is-usually-the-wrong-fix-59lb)
+
 <p align="center">
   <img src="docs/hero.png" alt="alert-tuner: from 161 to 1.2 alerts per week, still catching 5 of 5 real incidents" width="900">
 </p>
