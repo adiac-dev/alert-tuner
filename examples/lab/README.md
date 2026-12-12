@@ -34,7 +34,7 @@ You now know the ground truth: `incidents.csv` lists every real incident, and th
 ## 3. Ask alert-tuner
 
 ```bash
-alert-tuner sweep \
+alert-tuner backtest \
   --prometheus-url http://localhost:9090 \
   --alert HighCPU \
   --expr '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[1m]))) > 80' \
@@ -48,11 +48,13 @@ alert-tuner sweep \
 From the author's run: 4 incidents (2 of them five minutes apart) plus noise spikes, on a MacBook:
 
 ```
-  Current      > 80 for 0s            6 alerts (42/week), caught 4/4 incidents, median delay 1m33s, 2 unrelated
-  Recommended  > 88 for 1m            4 alerts (28/week), caught 4/4 incidents, median delay 2m33s, 0 unrelated
+  Today       > 80          42 alerts/week   caught 4 of 4   2 false alarms
+  Suggested   > 88 for 1m   28 alerts/week   caught 4 of 4   0 false alarms
+
+  -> Raise the threshold to 88 and add "for: 1m": 33% fewer pages, no incident missed, detection ~1m slower.
 ```
 
-Every incident caught, both spikes filtered out, at the cost of one extra minute of detection delay, and the table shows that trade-off rather than hiding it.
+Every incident caught, both spikes filtered out, at the cost of one extra minute of detection delay, and the output states that trade-off rather than hiding it.
 
 An earlier run of this lab found a real bug: an alert from one incident was credited to the next one when they were close together. It was fixed in v0.1.1 with a regression test. That's what this lab is for. If your run produces something that looks wrong, please [open an issue](https://github.com/adiac-dev/alert-tuner/issues) with the output and your `incidents.csv`.
 
