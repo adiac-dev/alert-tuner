@@ -24,6 +24,7 @@ Windows: grab the `.zip` from the [Releases page](https://github.com/adiac-dev/a
 
 The demo uses 30 days of synthetic CPU data for 3 nodes: a daily load cycle, frequent 1–3 minute spikes nobody needs to be woken up for, four sharp incidents and one slow burn.
 
+Don't trust the demo? **[Reproduce it on a real Prometheus](examples/lab/)** with incidents you create yourself.
 ```
 
 Alerts per week  (rows: threshold, columns: for)
