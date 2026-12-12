@@ -54,6 +54,13 @@ Incidents caught (of 5)  (rows: threshold, columns: for)
   * current setting   [x] recommended
 ```
 
+### SLO burn-rate alerts
+
+Burn-rate alerts are thresholds too: 14.4x or 6x? 5m or 1h window? Try:
+
+```bash
+alert-tuner demo --scenario slo
+
 Look at the bottom rows: the instinctive fix, *"just raise the threshold to 94"*, cuts noise but **misses the slow-burn incident**. The real fix is a `for:` duration. That's the kind of thing you only see when you replay history against real incidents.
 
 ## Use it on your data
