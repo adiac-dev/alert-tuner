@@ -4,13 +4,15 @@
 [![release](https://img.shields.io/github/v/release/adiac-dev/alert-tuner)](https://github.com/adiac-dev/alert-tuner/releases)
 [![license](https://img.shields.io/github/license/adiac-dev/alert-tuner)](LICENSE)
 
+<p align="center">
+  <img src="docs/hero.png" alt="alert-tuner: from 161 to 1.2 alerts per week, still catching 5 of 5 real incidents" width="900">
+</p>
+
 **Stop guessing alert thresholds.** alert-tuner replays a Prometheus alerting rule over your real history, tries every combination of threshold and `for:` duration, and shows you which one would have caught your actual incidents with the least noise.
 
-```
-  Current      > 85 for 0s     692 alerts (161/week), caught 5/5 incidents, 684 unrelated
-  Recommended  > 85 for 10m      5 alerts (1.2/week), caught 5/5 incidents, 0 unrelated
-               -99% alerts, same incident coverage.
-```
+<p align="center">
+  <img src="docs/demo.svg" alt="alert-tuner demo running in a terminal" width="900">
+</p>
 
 Most thresholds are set by gut feeling (`> 80`? `> 90`? `for: 5m`?), and the team finds out in production whether they were right. Tools like pint tell you *how often* a rule would fire. alert-tuner tells you *which rule to write*, and what each choice costs.
 
@@ -76,6 +78,10 @@ alert-tuner demo --scenario slo
 ```
 
 30 days of a 99.9% SLO with deploy blips and four incidents, from a hard outage to a slow burn:
+
+<p align="center">
+  <img src="docs/slo-burn-rate.png" alt="Burn rate over 30 days: a 14.4x page catches the outage and the bad deploy but misses the degraded replica and the slow burn" width="900">
+</p>
 
 ```
   Current      > 14.4 for 0s     2 alerts (0.5/week), caught 2/4 incidents
