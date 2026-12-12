@@ -283,33 +283,67 @@ func evaluate(eps []Episode, opt Options, weeks float64) Result {
 	if len(opt.Incidents) == 0 {
 		return r
 	}
+	for _, rel := range related(eps, opt) {
+		if !rel {
+			r.Unrelated++
+		}
+	}
+	var delays []time.Duration
+	for _, d := range incidentDelays(eps, opt) {
+		if d != nil {
+			r.Caught++
+			delays = append(delays, *d)
+		}
+	}
+	if len(delays) > 0 {
+		sort.Slice(delays, func(i, j int) bool { return delays[i] < delays[j] })
+		m := delays[len(delays)/2]
+		if len(delays)%2 == 0 {
+			m = (delays[len(delays)/2-1] + delays[len(delays)/2]) / 2
+		}
+		r.MedianDelay = &m
+	}
+	return r
+}
 
-	type window struct{ a, b int64 }
+type window struct{ a, b int64 }
+
+func incidentWindows(opt Options) []window {
 	wins := make([]window, len(opt.Incidents))
 	for i, inc := range opt.Incidents {
 		wins[i] = window{inc.Start.Add(-opt.Lead).UnixMilli(), inc.End.UnixMilli()}
 	}
-	overlaps := func(e Episode, w window) bool { return e.Start <= w.b && e.End > w.a }
+	return wins
+}
 
-	for _, e := range eps {
-		related := false
+// related reports, per episode, whether it overlaps any incident window
+// (the lead time before an incident, or the incident itself). Episodes that
+// overlap none are false alarms.
+func related(eps []Episode, opt Options) []bool {
+	wins := incidentWindows(opt)
+	out := make([]bool, len(eps))
+	for i, e := range eps {
 		for _, w := range wins {
-			if overlaps(e, w) {
-				related = true
+			if e.Start <= w.b && e.End > w.a {
+				out[i] = true
 				break
 			}
 		}
-		if !related {
-			r.Unrelated++
-		}
 	}
-	// An incident is caught when an alert starts firing inside its window
-	// (lead time before it, or while it lasts), or is already firing when it
-	// begins. Merely overlapping the lead window is not enough: an alert left
-	// over from an earlier incident that resolved before this one started did
-	// not warn anyone about it.
+	return out
+}
+
+// incidentDelays returns, per incident, how long after it started an alert
+// caught it (negative = early warning), or nil if it was missed.
+//
+// An incident is caught when an alert starts firing inside its window (lead
+// time before it, or while it lasts), or is already firing when it begins.
+// Merely overlapping the lead window is not enough: an alert left over from an
+// earlier incident that resolved before this one started did not warn anyone.
+func incidentDelays(eps []Episode, opt Options) []*time.Duration {
+	wins := incidentWindows(opt)
 	leadMs := opt.Lead.Milliseconds()
-	var delays []time.Duration
+	out := make([]*time.Duration, len(opt.Incidents))
 	for i, inc := range opt.Incidents {
 		start := inc.Start.UnixMilli()
 		best := int64(math.MaxInt64)
@@ -328,19 +362,11 @@ func evaluate(eps []Episode, opt Options, weeks float64) Result {
 			}
 		}
 		if best != math.MaxInt64 {
-			r.Caught++
-			delays = append(delays, time.Duration(best)*time.Millisecond)
+			d := time.Duration(best) * time.Millisecond
+			out[i] = &d
 		}
 	}
-	if len(delays) > 0 {
-		sort.Slice(delays, func(i, j int) bool { return delays[i] < delays[j] })
-		m := delays[len(delays)/2]
-		if len(delays)%2 == 0 {
-			m = (delays[len(delays)/2-1] + delays[len(delays)/2]) / 2
-		}
-		r.MedianDelay = &m
-	}
-	return r
+	return out
 }
 
 func delayOrInf(d *time.Duration) time.Duration {

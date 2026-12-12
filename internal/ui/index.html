@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>alert-tuner</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #f6f7f8; --surface: #ffffff; --surface-2: #f3f3f3; --border: #e3e3e3;
+  --text: #191919; --text-2: #666666; --accent: #257de0; --accent-soft: #e5f0fd;
+  --good: #0a8a1f; --good-soft: rgba(10,172,35,.13); --bad: #d43a3b; --bad-soft: rgba(220,60,61,.13);
+  --muted-mark: #9c9c9c; --grid: #ececec;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s8:#ec4647;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111111; --surface: #191919; --surface-2: #232323; --border: #2e2e2e;
+    --text: #efefef; --text-2: #9c9c9c; --accent: #338ced; --accent-soft: #1c2a3b;
+    --good: #3cc25a; --good-soft: rgba(10,172,35,.18); --bad: #eb6263; --bad-soft: rgba(235,98,99,.18);
+    --muted-mark: #6b6b6b; --grid: #262626;
+    --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s8:#eb6263;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+header { padding: 18px 28px 6px; }
+.brand { color: var(--accent); font-weight: 700; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
+h1 { margin: 2px 0 2px; font-size: 22px; }
+.sub { color: var(--text-2); }
+main { display: grid; grid-template-columns: 290px 1fr; gap: 18px; padding: 14px 28px 40px; align-items: start; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.panel + .panel { margin-top: 18px; }
+.panel h2 { margin: 0 0 10px; font-size: 15px; }
+.hint { color: var(--text-2); font-size: 12.5px; }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 700px) { .cards { grid-template-columns: 1fr; } }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.card.sel { border: 2px solid var(--text); }
+.card .label { color: var(--text-2); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.card .rule { font-size: 20px; font-weight: 700; margin: 2px 0 8px; }
+.stats { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 16px; justify-content: start; }
+.stat b { display: block; font-size: 17px; }
+.stat span { color: var(--text-2); font-size: 12px; }
+.verdict { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); font-weight: 600; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 11px; }
+button:hover { border-color: var(--text-2); }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.ghost { border: none; background: none; color: var(--accent); padding: 4px 6px; }
+label.f { display: block; margin: 12px 0 4px; font-weight: 600; font-size: 13px; }
+select, input[type=text], input[type=number] { font: inherit; width: 100%; padding: 6px 8px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.filterval { float: right; font-weight: 600; color: var(--accent); }
+.match { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.tabs { display: inline-flex; background: var(--surface-2); border-radius: 9px; padding: 3px; gap: 2px; }
+.tabs button { border: none; background: none; padding: 5px 10px; border-radius: 7px; color: var(--text-2); }
+.tabs button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 600; }
+.gridwrap { overflow-x: auto; margin-top: 12px; }
+table.heat { border-collapse: separate; border-spacing: 3px; }
+table.heat th { font-weight: 500; color: var(--text-2); font-size: 12.5px; padding: 0 6px; white-space: nowrap; }
+table.heat th.rowh { text-align: right; color: var(--text); }
+table.heat td { min-width: 62px; height: 34px; text-align: center; border-radius: 6px; font-weight: 600; font-size: 13px;
+  cursor: pointer; position: relative; transition: opacity .15s; }
+table.heat td.dim { opacity: .18; }
+table.heat td.today { outline: 2px dashed var(--text); outline-offset: 1px; }
+table.heat td.sugg { outline: 2px solid var(--text); outline-offset: 1px; }
+table.heat td.picked { box-shadow: 0 0 0 3px var(--accent); }
+table.heat td.best::after { content: "★"; position: absolute; top: -2px; right: 3px; font-size: 10px; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--text-2); font-size: 12px; margin-top: 8px; align-items: center; }
+.sw { display: inline-block; width: 14px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+.sw.dash { border: 2px dashed var(--text); background: none; }
+.sw.solid { border: 2px solid var(--text); background: none; }
+#chart { width: 100%; user-select: none; }
+#chart text { fill: var(--text-2); font-size: 11px; }
+table.inc { width: 100%; border-collapse: collapse; margin-top: 10px; }
+table.inc th { text-align: left; color: var(--text-2); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+table.inc td { padding: 7px 8px; border-bottom: 1px solid var(--border); }
+table.inc tr:hover td { background: var(--surface-2); }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.ico { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: #fff; font-size: 11px; line-height: 1; }
+.ico.ok { background: var(--good); } .ico.no { background: var(--bad); }
+pre.rule { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin: 8px 0; overflow-x: auto; font-size: 12.5px; }
+.tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); padding: 7px 9px; border-radius: 7px;
+  font-size: 12px; line-height: 1.35; z-index: 10; display: none; max-width: 280px; }
+.empty { color: var(--text-2); padding: 18px 0; }
+.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--surface);
+  padding: 8px 14px; border-radius: 8px; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">alert-tuner · backtest</div>
+  <h1 id="title">Loading…</h1>
+  <div class="sub" id="subtitle"></div>
+</header>
+<main>
+  <aside>
+    <section class="panel" id="filters">
+      <h2>What can you live with?</h2>
+      <div class="hint">Options that break a limit fade out. ★ marks the best one left.</div>
+      <label class="f">Pages per week, at most <span class="filterval" id="pwVal">any</span></label>
+      <input type="range" id="pw" min="0" max="100" value="100">
+      <div id="incFilters">
+        <label class="f" for="minCaught">Real incidents caught, at least</label>
+        <select id="minCaught"></select>
+        <label class="f" for="maxDelay">Detection delay, at most</label>
+        <select id="maxDelay">
+          <option value="">any</option><option value="0">at once</option><option value="120000">2m</option>
+          <option value="300000">5m</option><option value="600000">10m</option><option value="900000">15m</option>
+          <option value="1800000">30m</option>
+        </select>
+        <label class="f" for="maxFA">False alarms over the whole period, at most</label>
+        <select id="maxFA">
+          <option value="">any</option><option value="0">none</option><option value="5">5</option>
+          <option value="20">20</option><option value="100">100</option>
+        </select>
+      </div>
+      <div class="match" id="matchBox"></div>
+    </section>
+    <section class="panel">
+      <h2>Try any setting</h2>
+      <div class="hint">Not limited to the grid.</div>
+      <div class="row" style="margin-top:10px">
+        <div style="flex:1"><label class="f" for="wiThr" style="margin-top:0">Threshold</label><input type="number" step="any" id="wiThr"></div>
+        <div style="flex:1"><label class="f" for="wiFor" style="margin-top:0">for:</label><input type="text" id="wiFor" placeholder="5m"></div>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="primary" id="wiGo">Backtest it</button><span class="hint" id="wiErr"></span></div>
+    </section>
+  </aside>
+
+  <section>
+    <div class="cards">
+      <div class="card" id="cardToday"></div>
+      <div class="card sel" id="cardSel"></div>
+    </div>
+    <div class="verdict" id="verdict" style="display:none"></div>
+
+    <div class="panel" style="margin-top:18px">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">Every option tried</h2>
+        <div class="tabs" id="metricTabs"></div>
+      </div>
+      <div class="hint" style="margin-top:6px">Rows: threshold. Columns: <code>for:</code>. Click a cell to see what it would have done.</div>
+      <div class="gridwrap"><table class="heat" id="heat"></table></div>
+      <div class="legend">
+        <span><span class="sw dash"></span>today</span>
+        <span><span class="sw solid"></span>suggested</span>
+        <span><span class="sw" style="box-shadow:0 0 0 2px var(--accent)"></span>selected</span>
+        <span>★ best within your limits</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0" id="tlTitle">Timeline</h2>
+        <div class="row"><label class="hint"><input type="checkbox" id="logScale"> log scale</label>
+          <button class="ghost" id="zoomReset" style="display:none">Show everything</button></div>
+      </div>
+      <div class="hint">Drag across the chart to zoom. Shaded bands are real incidents; the strip below shows when this setting would have paged.</div>
+      <svg id="chart" height="330"></svg>
+      <div class="legend" id="chartLegend"></div>
+      <div id="incTable"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Use it</h2>
+      <div class="hint">The selected setting as a Prometheus rule.</div>
+      <pre class="rule" id="ruleText"></pre>
+      <button id="copyRule">Copy rule</button>
+    </div>
+  </section>
+</main>
+<div class="tip" id="tip"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const S = { rep: null, ser: null, zser: null, sel: null, insp: null, metric: "pages", zoom: null, pwSteps: [] };
+const MIN = 60000;
+
+// ---------- formatting -------------------------------------------------------
+const num = v => Number.isInteger(v) ? String(v) : String(+v.toPrecision(4));
+const rate = v => v === 0 ? "0" : v < 10 ? v.toFixed(1) : v.toFixed(0);
+function dur(ms) {
+  if (ms === null || ms === undefined) return "–";
+  const neg = ms < 0; ms = Math.abs(ms);
+  let s = Math.round(ms / 1000), out = "";
+  for (const [u, l] of [[86400, "d"], [3600, "h"], [60, "m"], [1, "s"]]) if (s >= u) { out += Math.floor(s / u) + l; s %= u; }
+  if (!out) out = "0s";
+  return (neg ? "-" : "") + out;
+}
+function delayText(ms) {
+  if (ms === null || ms === undefined) return "–";
+  if (Math.abs(ms) < MIN) return "at once";
+  return ms < 0 ? dur(-ms) + " early" : "after " + dur(ms);
+}
+const pad = n => String(n).padStart(2, "0");
+function when(ms) { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+const ruleText = r => `${S.rep.op} ${num(r.threshold)}` + (r.forMs > 0 ? ` for ${r.for}` : "");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hasInc = () => S.rep.incidents.length > 0;
+
+// ---------- colors -----------------------------------------------------------
+const BLUE = ["#cce3fd","#b6d5f8","#9dc8f7","#84b9f3","#6aabf1","#519ced","#338ced","#257de0","#2370cd","#1b64be","#1757ac","#0f4a96","#0e3d7e"];
+const ORANGE = ["#f9dccb","#fcc7a8","#f9a77c","#f68f5e","#f47230","#c4531a"];
+function lum(hex) {
+  const c = [1,3,5].map(i => parseInt(hex.substr(i,2),16)/255).map(v => v <= .03928 ? v/12.92 : ((v+.055)/1.055)**2.4);
+  return .2126*c[0] + .7152*c[1] + .0722*c[2];
+}
+const neutral = () => getComputedStyle(document.documentElement).getPropertyValue("--surface-2").trim();
+function blueFor(v, max, log) {
+  if (!v) return null;
+  const k = log ? Math.log10(1 + v) / Math.log10(1 + max) : v / max;
+  return BLUE[Math.max(0, Math.min(BLUE.length - 1, Math.round(k * (BLUE.length - 1))))];
+}
+
+// ---------- metrics ----------------------------------------------------------
+const METRICS = {
+  pages:  { label: "Pages / week",      val: r => r.perWeek,     text: r => rate(r.perWeek), color: (r, m) => blueFor(r.perWeek, m.pages, true) },
+  caught: { label: "Incidents caught",  val: r => r.caught,      text: r => `${r.caught}/${S.rep.incidents.length}`,
+            color: r => { const miss = S.rep.incidents.length - r.caught; return miss ? ORANGE[Math.min(ORANGE.length-1, miss-1 + (miss>1?1:0))] : null; } },
+  fa:     { label: "False alarms",      val: r => r.falseAlarms, text: r => String(r.falseAlarms), color: (r, m) => blueFor(r.falseAlarms, m.fa, true) },
+  delay:  { label: "Detection delay",   val: r => r.delayMs,     text: r => r.delayMs === null ? "–" : dur(Math.max(0, r.delayMs)),
+            color: (r, m) => r.delayMs === null ? null : blueFor(Math.max(0, r.delayMs) / MIN, m.delay / MIN || 1, false) },
+};
+
+// ---------- filters ----------------------------------------------------------
+function passes(r) {
+  const pw = S.pwSteps[$("pw").value];
+  if (pw !== null && pw !== undefined && r.perWeek > pw + 1e-9) return false;
+  if (!hasInc()) return true;
+  if (r.caught < +$("minCaught").value) return false;
+  const md = $("maxDelay").value;
+  if (md !== "" && (r.delayMs === null || r.delayMs > +md)) return false;
+  const fa = $("maxFA").value;
+  if (fa !== "" && r.falseAlarms > +fa) return false;
+  return true;
+}
+// Same ordering as the CLI: most incidents caught, then fewest pages, then
+// fastest detection, then shortest for:, then closest to today's threshold.
+function better(a, b) {
+  if (a.caught !== b.caught) return a.caught > b.caught;
+  if (a.alerts !== b.alerts) return a.alerts < b.alerts;
+  const da = a.delayMs ?? Infinity, db = b.delayMs ?? Infinity;
+  if (da !== db) return da < db;
+  if (a.forMs !== b.forMs) return a.forMs < b.forMs;
+  const t = S.rep.results[S.rep.today].threshold;
+  return Math.abs(a.threshold - t) < Math.abs(b.threshold - t);
+}
+function bestMatch() {
+  if (!hasInc()) return -1;
+  let best = -1;
+  S.rep.results.forEach((r, i) => { if (passes(r) && (best < 0 || better(r, S.rep.results[best]))) best = i; });
+  return best;
+}
+
+function setupFilters() {
+  const rs = S.rep.results;
+  const vals = [...new Set(rs.map(r => +rate(r.perWeek)))].sort((a, b) => a - b);
+  S.pwSteps = [...vals, null];
+  $("pw").max = S.pwSteps.length - 1; $("pw").value = S.pwSteps.length - 1;
+  const n = S.rep.incidents.length;
+  $("incFilters").style.display = hasInc() ? "" : "none";
+  $("minCaught").innerHTML = Array.from({ length: n + 1 }, (_, i) => n - i)
+    .map(k => `<option value="${k}">${k === n ? `all ${n}` : k === 0 ? "any" : k}</option>`).join("");
+  $("minCaught").value = "0";
+  for (const id of ["pw", "minCaught", "maxDelay", "maxFA"]) $(id).addEventListener("input", () => { renderFilterVal(); renderHeat(); renderMatch(); });
+  renderFilterVal();
+}
+function renderFilterVal() { const v = S.pwSteps[$("pw").value]; $("pwVal").textContent = v === null ? "any" : rate(v); }
+
+function renderMatch() {
+  const rs = S.rep.results, nPass = rs.filter(passes).length;
+  if (!hasInc()) {
+    $("matchBox").innerHTML = `<div><b>${nPass}</b> of ${rs.length} options fit.</div>
+      <div class="hint" style="margin-top:6px">Add <code>--incidents</code> (when things actually broke) to see which options would have caught them.</div>`;
+    return;
+  }
+  const b = bestMatch();
+  $("matchBox").innerHTML = b < 0
+    ? `<div><b>No option</b> fits all your limits.</div><div class="hint">Loosen one of them.</div>`
+    : `<div><b>${nPass}</b> of ${rs.length} options fit. Best:</div>
+       <div class="row" style="margin-top:6px;justify-content:space-between"><code style="font-weight:700">${esc(ruleText(rs[b]))}</code>
+       <button id="pickBest">Show it</button></div>`;
+  if (b >= 0) $("pickBest").onclick = () => select(rs[b]);
+}
+
+// ---------- heatmap ----------------------------------------------------------
+function renderTabs() {
+  const keys = hasInc() ? ["pages", "caught", "fa", "delay"] : ["pages"];
+  $("metricTabs").innerHTML = keys.map(k => `<button data-m="${k}" class="${k === S.metric ? "on" : ""}">${METRICS[k].label}</button>`).join("");
+  $("metricTabs").querySelectorAll("button").forEach(b => b.onclick = () => { S.metric = b.dataset.m; renderTabs(); renderHeat(); });
+}
+function renderHeat() {
+  const R = S.rep, M = METRICS[S.metric], best = bestMatch();
+  const max = { pages: Math.max(...R.results.map(r => r.perWeek)), fa: Math.max(1, ...R.results.map(r => r.falseAlarms)),
+                delay: Math.max(MIN, ...R.results.map(r => Math.max(0, r.delayMs ?? 0))) };
+  const idx = new Map(R.results.map((r, i) => [r.threshold + "|" + r.forMs, i]));
+  let h = "<tr><th></th>" + R.fors.map(f => `<th>${f.label}</th>`).join("") + "</tr>";
+  for (const t of R.thresholds) {
+    h += `<tr><th class="rowh">${esc(R.op)} ${num(t)}</th>`;
+    for (const f of R.fors) {
+      const i = idx.get(t + "|" + f.ms), r = R.results[i];
+      const bg = M.color(r, max) || neutral();
+      const fg = !bg.startsWith("#") ? "var(--text)" : lum(bg) < .33 ? "#fff" : "#191919";
+      const cls = [passes(r) ? "" : "dim", i === R.today ? "today" : "", i === R.suggested ? "sugg" : "",
+        S.sel && S.sel.threshold === t && S.sel.forMs === f.ms ? "picked" : "", i === best && i !== R.suggested ? "best" : ""].join(" ");
+      h += `<td class="${cls}" data-i="${i}" style="background:${bg};color:${fg}">${M.text(r)}</td>`;
+    }
+    h += "</tr>";
+  }
+  $("heat").innerHTML = h;
+  $("heat").querySelectorAll("td").forEach(td => {
+    const r = R.results[+td.dataset.i];
+    td.onclick = () => select(r);
+    td.onmousemove = e => tip(e, `<b>${esc(ruleText(r))}</b><br>${rate(r.perWeek)} pages/week` +
+      (hasInc() ? `<br>caught ${r.caught} of ${R.incidents.length}<br>${r.falseAlarms} false alarms<br>median detection ${delayText(r.delayMs)}` : ""));
+    td.onmouseleave = untip;
+  });
+}
+
+// ---------- cards & verdict --------------------------------------------------
+function statsHTML(r) {
+  const n = S.rep.incidents.length;
+  return `<div class="stats"><div class="stat"><b>${rate(r.perWeek)}</b><span>pages/week</span></div>` +
+    (hasInc() ? `<div class="stat"><b>${r.caught} of ${n}</b><span>incidents caught</span></div>
+      <div class="stat"><b>${r.falseAlarms}</b><span>false alarms</span></div>
+      <div class="stat"><b>${delayText(r.delayMs)}</b><span>median detection</span></div>`
+      : `<div class="stat"><b>${r.firingHours.toFixed(1)}h</b><span>firing in total</span></div>`) + `</div>`;
+}
+function renderCards() {
+  const R = S.rep, today = R.results[R.today], sel = S.insp ? S.insp.result : today;
+  const isToday = sel.threshold === today.threshold && sel.forMs === today.forMs;
+  const isSugg = R.suggested >= 0 && sel.threshold === R.results[R.suggested].threshold && sel.forMs === R.results[R.suggested].forMs;
+  $("cardToday").innerHTML = `<div class="label">Today</div><div class="rule mono">${esc(ruleText(today))}</div>${statsHTML(today)}`;
+  $("cardSel").innerHTML = `<div class="label">${isToday ? "Selected · same as today" : isSugg ? "Suggested" : "Selected"}</div>
+    <div class="rule mono">${esc(ruleText(sel))}</div>${statsHTML(sel)}`;
+  const v = $("verdict");
+  if (isSugg && R.suggestion) { v.textContent = "→ " + R.suggestion; v.style.display = ""; }
+  else if (!isToday) { v.textContent = "→ Compared with today: " + compare(today, sel); v.style.display = ""; }
+  else if (!hasInc()) { v.textContent = "→ " + R.suggestion; v.style.display = ""; }
+  else v.style.display = "none";
+}
+function compare(a, b) {
+  const parts = [];
+  if (b.alerts < a.alerts && a.alerts > 0) parts.push(`${Math.round(100 * (a.alerts - b.alerts) / a.alerts)}% fewer pages`);
+  else if (b.alerts > a.alerts) parts.push(`pages go from ${rate(a.perWeek)} to ${rate(b.perWeek)} a week`);
+  else parts.push("same number of pages");
+  if (hasInc()) {
+    const n = S.rep.incidents.length;
+    if (b.caught === n && a.caught === n) parts.push("no incident missed");
+    else if (b.caught > a.caught) parts.push(`catches ${b.caught - a.caught} more incident${b.caught - a.caught > 1 ? "s" : ""} (${b.caught} of ${n})`);
+    else if (b.caught < a.caught) parts.push(`misses ${a.caught - b.caught} incident${a.caught - b.caught > 1 ? "s" : ""} that today's rule catches`);
+    else parts.push(`catches ${b.caught} of ${n}, same as today`);
+    if (a.delayMs !== null && b.delayMs !== null) {
+      const d = b.delayMs - a.delayMs;
+      if (d >= MIN) parts.push(`detection ~${dur(Math.round(d / MIN) * MIN)} slower`);
+      else if (d <= -MIN) parts.push(`detection ~${dur(Math.round(-d / MIN) * MIN)} faster`);
+    }
+  }
+  return parts.join(", ") + ".";
+}
+
+// ---------- selection --------------------------------------------------------
+async function select(r) {
+  S.sel = { threshold: r.threshold, forMs: r.forMs, for: r.for };
+  $("wiThr").value = num(r.threshold); $("wiFor").value = r.for;
+  const res = await fetch(`/api/inspect?threshold=${encodeURIComponent(r.threshold)}&for=${encodeURIComponent(r.for)}`);
+  if (!res.ok) { $("wiErr").textContent = await res.text(); return; }
+  S.insp = await res.json();
+  $("wiErr").textContent = "";
+  renderCards(); renderHeat(); renderChart(); renderIncidents(); renderRule();
+}
+
+// ---------- timeline ---------------------------------------------------------
+// Zooming refetches the window at full resolution; the overview is downsampled.
+async function setZoom(z) {
+  S.zoom = z; S.zser = null;
+  if (z) S.zser = await fetch(`/api/series?from=${Math.floor(z[0])}&to=${Math.ceil(z[1])}`).then(r => r.json());
+  renderChart();
+}
+const view = () => (S.zoom && S.zser) ? S.zser : S.ser;
+function renderChart() {
+  const svg = $("chart"), W = svg.clientWidth || 800, H = 330;
+  const L = 52, Rm = 12, T = 12, plotH = 236, laneY = T + plotH + 22, laneH = 16;
+  const R = S.rep, insp = S.insp, sel = insp.result;
+  const [x0, x1] = S.zoom || [R.start, R.end];
+  const X = t => L + (t - x0) / (x1 - x0) * (W - L - Rm);
+  let lo = Infinity, hi = -Infinity;
+  for (const s of view().series) s.t.forEach((t, i) => { if (t >= x0 && t <= x1) { lo = Math.min(lo, s.v[i]); hi = Math.max(hi, s.v[i]); } });
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  lo = Math.min(lo, sel.threshold); hi = Math.max(hi, sel.threshold);
+  const useLog = $("logScale").checked && lo > 0;
+  const f = useLog ? Math.log10 : v => v;
+  const pl = (f(hi) - f(lo)) * .06 || 1, yLo = f(lo) - (useLog ? 0 : pl), yHi = f(hi) + pl;
+  const Y = v => T + plotH - (f(Math.max(v, useLog ? 1e-9 : -Infinity)) - yLo) / (yHi - yLo) * plotH;
+  let g = "";
+
+  // y grid
+  const ticks = useLog ? logTicks(lo, hi) : niceTicks(yLo, yHi, 5);
+  for (const v of ticks) { const y = Y(v); if (y < T - 1 || y > T + plotH + 1) continue;
+    g += `<line x1="${L}" x2="${W - Rm}" y1="${y}" y2="${y}" stroke="var(--grid)"/><text x="${L - 6}" y="${y + 4}" text-anchor="end">${num(+v.toPrecision(3))}</text>`; }
+  // incidents
+  const incs = insp.incidents.length ? insp.incidents : R.incidents;
+  incs.forEach((inc, i) => {
+    if (inc.end < x0 || inc.start > x1) return;
+    const a = Math.max(L, X(inc.start)), b = Math.min(W - Rm, X(inc.end)), w = Math.max(4, b - a);
+    const ok = inc.caught;
+    g += `<rect class="incband" data-k="${i}" x="${a - (w > b - a ? (w - (b - a)) / 2 : 0)}" y="${T}" width="${w}" height="${plotH}" fill="var(${ok ? "--good-soft" : "--bad-soft"})"/>`;
+    g += `<text x="${a + w / 2}" y="${T + 11}" text-anchor="middle" style="fill:var(${ok ? "--good" : "--bad"});font-weight:700;font-size:12px">${ok ? "✓" : "✗"}</text>`;
+  });
+  // series
+  const many = view().series.length > 1 && !S.zoom;
+  const res = ((S.zoom ? S.zoom[1] - S.zoom[0] : R.end - R.start)) / 1500;
+  view().series.forEach((s, k) => {
+    let d = "", pen = false;
+    for (let i = 0; i < s.t.length; i++) {
+      const t = s.t[i];
+      if (t < x0 || t > x1) { pen = false; continue; }
+      const gap = i > 0 && t - s.t[i - 1] > 3 * Math.max(res, R.stepMs);
+      d += (pen && !gap ? "L" : "M") + X(t).toFixed(1) + " " + Y(s.v[i]).toFixed(1);
+      pen = true;
+    }
+    g += `<path d="${d}" fill="none" stroke="var(--s${(k % 8) + 1})" stroke-width="${many ? 1.1 : 1.8}" stroke-opacity="${many ? .55 : 1}" stroke-linejoin="round"/>`;
+  });
+  // threshold
+  const ty = Y(sel.threshold);
+  g += `<line x1="${L}" x2="${W - Rm}" y1="${ty}" y2="${ty}" stroke="var(--text)" stroke-width="2" stroke-dasharray="7 5"/>`;
+  const tl = `${R.op} ${num(sel.threshold)}`, tw = tl.length * 7 + 10;
+  g += `<rect x="${W - Rm - tw}" y="${ty - 20}" width="${tw}" height="17" rx="4" fill="var(--surface)" opacity=".92"/>`;
+  g += `<text x="${W - Rm - 5}" y="${ty - 7}" text-anchor="end" style="fill:var(--text);font-weight:700">${esc(tl)}</text>`;
+  // alert lane
+  g += `<text x="${L - 6}" y="${laneY + 12}" text-anchor="end">pages</text>`;
+  g += `<rect x="${L}" y="${laneY}" width="${W - L - Rm}" height="${laneH}" rx="3" fill="var(--surface-2)"/>`;
+  insp.alerts.forEach((a, i) => {
+    if (a.end < x0 || a.start > x1) return;
+    const xa = Math.max(L, X(a.start)), xb = Math.min(W - Rm, X(a.end));
+    g += `<rect class="alertbar" data-k="${i}" x="${xa}" y="${laneY}" width="${Math.max(2, xb - xa)}" height="${laneH}" rx="2" fill="${a.falseAlarm ? "var(--muted-mark)" : "var(--accent)"}"/>`;
+  });
+  // x axis
+  for (const t of timeTicks(x0, x1, 6)) {
+    const x = X(t);
+    g += `<line x1="${x}" x2="${x}" y1="${T + plotH}" y2="${T + plotH + 5}" stroke="var(--muted-mark)"/><text x="${x}" y="${laneY + laneH + 16}" text-anchor="middle">${timeLabel(t, x1 - x0)}</text>`;
+  }
+  g += `<rect id="brush" y="${T}" height="${plotH}" fill="var(--accent)" opacity=".15" style="display:none"/>`;
+  g += `<rect id="hit" x="${L}" y="${T}" width="${W - L - Rm}" height="${plotH}" fill="transparent"/>`;
+  svg.innerHTML = g;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+
+  $("tlTitle").textContent = `Timeline · ${ruleText(sel)}`;
+  $("zoomReset").style.display = S.zoom ? "" : "none";
+  const leg = view().series.length > 1 || view().envelope
+    ? view().series.map((s, k) => `<span><span class="sw" style="background:var(--s${(k % 8) + 1})"></span>${esc(s.key)}</span>`).join("") : "";
+  $("chartLegend").innerHTML = leg +
+    (hasInc() ? `<span><span class="sw" style="background:var(--good-soft);border:1px solid var(--good)"></span>incident caught</span>
+      <span><span class="sw" style="background:var(--bad-soft);border:1px solid var(--bad)"></span>incident missed</span>` : "") +
+    `<span><span class="sw" style="background:var(--accent)"></span>page</span>` +
+    (hasInc() ? `<span><span class="sw" style="background:var(--muted-mark)"></span>false alarm</span>` : "") +
+    (S.ser.envelope ? `<span>(showing the ${R.op === "<" || R.op === "<=" ? "lowest" : "highest"} value across all ${R.series} series)</span>` : "");
+
+  svg.querySelectorAll(".incband").forEach(el => {
+    const inc = incs[+el.dataset.k];
+    el.onmousemove = e => tip(e, `<b>${esc(inc.name || "incident")}</b><br>${when(inc.start)} · ${dur(inc.end - inc.start)}<br>` +
+      (inc.caught ? `caught, ${delayText(inc.delayMs)}` : "missed by this setting"));
+    el.onmouseleave = untip;
+  });
+  svg.querySelectorAll(".alertbar").forEach(el => {
+    const a = insp.alerts[+el.dataset.k];
+    el.onmousemove = e => tip(e, `<b>${a.falseAlarm ? "False alarm" : "Page"}</b><br>${when(a.start)} · firing ${dur(a.end - a.start)}<br><span class="mono">${esc(a.series)}</span>`);
+    el.onmouseleave = untip;
+  });
+  setupBrush(svg, X, x0, x1, L, W - Rm);
+}
+function setupBrush(svg, X, x0, x1, xa, xb) {
+  const hit = svg.querySelector("#hit"), brush = svg.querySelector("#brush");
+  const toT = px => x0 + (px - xa) / (xb - xa) * (x1 - x0);
+  const pos = e => { const r = svg.getBoundingClientRect(); return Math.max(xa, Math.min(xb, (e.clientX - r.left) * (svg.viewBox.baseVal.width / r.width))); };
+  let start = null;
+  hit.onmousedown = e => { start = pos(e); brush.setAttribute("x", start); brush.setAttribute("width", 0); brush.style.display = ""; };
+  window.onmousemove = e => { if (start === null) return; const p = pos(e); brush.setAttribute("x", Math.min(start, p)); brush.setAttribute("width", Math.abs(p - start)); };
+  window.onmouseup = e => {
+    if (start === null) return;
+    const p = pos(e), a = Math.min(start, p), b = Math.max(start, p); start = null; brush.style.display = "none";
+    if (b - a > 6) setZoom([toT(a), toT(b)]);
+  };
+  hit.ondblclick = () => setZoom(null);
+}
+function niceTicks(a, b, n) {
+  const span = b - a, step0 = span / n, mag = 10 ** Math.floor(Math.log10(step0)), err = step0 / mag;
+  const step = (err >= 7.5 ? 10 : err >= 3.5 ? 5 : err >= 1.5 ? 2 : 1) * mag;
+  const out = []; for (let v = Math.ceil(a / step) * step; v <= b; v += step) out.push(+v.toPrecision(12)); return out;
+}
+function logTicks(lo, hi) { const out = []; for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const m of [1, 2, 5]) out.push(m * 10 ** e); return out; }
+function timeTicks(a, b, n) {
+  const steps = [MIN, 5*MIN, 15*MIN, 30*MIN, 3600e3, 3*3600e3, 6*3600e3, 12*3600e3, 86400e3, 2*86400e3, 5*86400e3, 7*86400e3];
+  const step = steps.find(s => (b - a) / s <= n) || steps[steps.length - 1];
+  const tz = new Date().getTimezoneOffset() * MIN, out = [];
+  for (let t = Math.ceil((a - tz) / step) * step + tz; t <= b; t += step) out.push(t);
+  return out;
+}
+function timeLabel(t, span) { const d = new Date(t); const day = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  return span > 3 * 86400e3 ? day : span > 86400e3 ? `${day} ${pad(d.getHours())}:00` : `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+
+// ---------- incidents table --------------------------------------------------
+function renderIncidents() {
+  const incs = S.insp.incidents;
+  if (!incs.length) { $("incTable").innerHTML = `<div class="empty">No incidents given. Run with <code>--incidents incidents.csv</code> to see which ones each setting would have caught.</div>`; return; }
+  $("incTable").innerHTML = `<table class="inc"><tr><th>Incident</th><th>Started</th><th>Lasted</th><th>This setting</th><th></th></tr>` +
+    incs.map((inc, i) => `<tr><td>${esc(inc.name || "incident " + (i + 1))}</td><td>${when(inc.start)}</td><td>${dur(inc.end - inc.start)}</td>
+      <td><span class="pill">${inc.caught ? `<span class="ico ok">✓</span>caught, ${delayText(inc.delayMs)}` : `<span class="ico no">✗</span>missed`}</span></td>
+      <td><button class="ghost" data-z="${i}">Zoom in</button></td></tr>`).join("") + `</table>`;
+  $("incTable").querySelectorAll("button[data-z]").forEach(b => b.onclick = () => {
+    const inc = incs[+b.dataset.z], d = inc.end - inc.start, padMs = Math.max(2 * 3600e3, 2 * d);
+    setZoom([Math.max(S.rep.start, inc.start - padMs), Math.min(S.rep.end, inc.end + padMs)]);
+    $("chart").scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+}
+
+// ---------- rule export ------------------------------------------------------
+function renderRule() {
+  const R = S.rep, sel = S.insp.result;
+  const name = (R.alert || "MyAlert").replace(/\s*\(demo\)$/, "").replace(/\s+/g, "");
+  const expr = `${R.query} ${R.op} ${num(sel.threshold)}`;
+  $("ruleText").textContent = `- alert: ${name}\n  expr: |\n    ${expr}` + (sel.forMs > 0 ? `\n  for: ${sel.for}` : "");
+}
+$("copyRule").onclick = async () => {
+  try { await navigator.clipboard.writeText($("ruleText").textContent); toast("Rule copied"); }
+  catch { const r = document.createRange(); r.selectNodeContents($("ruleText")); getSelection().removeAllRanges(); getSelection().addRange(r); toast("Selected. Press Ctrl/⌘+C"); }
+};
+
+// ---------- what-if ----------------------------------------------------------
+$("wiGo").onclick = () => {
+  const thr = parseFloat($("wiThr").value), f = $("wiFor").value.trim() || "0s";
+  if (!isFinite(thr)) { $("wiErr").textContent = "Enter a number."; return; }
+  if (!/^(\d+(ms|[smhdwy]))+$|^0$/.test(f)) { $("wiErr").textContent = "for: looks like 5m, 1h30m or 0s."; return; }
+  select({ threshold: thr, for: f, forMs: parseDurMs(f) });
+};
+function parseDurMs(s) { if (s === "0") return 0; const u = { ms: 1, s: 1e3, m: MIN, h: 3600e3, d: 86400e3, w: 7*86400e3, y: 365*86400e3 };
+  let ms = 0; for (const [, n, k] of s.matchAll(/(\d+)(ms|[smhdwy])/g)) ms += +n * u[k]; return ms; }
+
+// ---------- misc -------------------------------------------------------------
+function tip(e, html) { const t = $("tip"); t.innerHTML = html; t.style.display = "block";
+  const x = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8); t.style.left = x + "px"; t.style.top = (e.clientY + 14) + "px"; }
+function untip() { $("tip").style.display = "none"; }
+function toast(s) { const t = $("toast"); t.textContent = s; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 1800); }
+$("zoomReset").onclick = () => setZoom(null);
+$("logScale").onchange = () => renderChart();
+let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => S.insp && renderChart(), 120); });
+
+(async function init() {
+  const [rep, ser] = await Promise.all([fetch("/api/report").then(r => r.json()), fetch("/api/series").then(r => r.json())]);
+  S.rep = rep; S.ser = ser;
+  const span = Math.round((rep.end - rep.start) / 86400e3);
+  $("title").textContent = rep.alert || "alert";
+  $("subtitle").innerHTML = `Backtested on ${span} days of history · ${rep.incidents.length ? `${rep.incidents.length} real incidents` : "no incidents given"} · ${rep.series} series · <code>${esc(rep.query)} ${esc(rep.op)} …</code>`;
+  document.title = `${rep.alert || "alert"} · alert-tuner`;
+  // log scale by default when the data spans orders of magnitude (e.g. burn rates)
+  const all = ser.series.flatMap(s => s.v).filter(v => v > 0).sort((a, b) => a - b);
+  if (all.length && all[all.length - 1] / all[Math.floor(all.length / 2)] > 20) $("logScale").checked = true;
+  setupFilters(); renderTabs(); renderMatch();
+  await select(rep.results[rep.suggested >= 0 ? rep.suggested : rep.today]);
+})();
+</script>
+</body>
+</html>

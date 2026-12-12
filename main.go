@@ -10,11 +10,13 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/adiac-dev/alert-tuner/internal/tuner"
+	"github.com/adiac-dev/alert-tuner/internal/ui"
 )
 
 var version = "dev"
@@ -29,7 +31,7 @@ Usage:
 
 Examples:
   alert-tuner demo
-  alert-tuner demo --scenario slo
+  alert-tuner demo --scenario slo --ui
   alert-tuner backtest --prometheus-url http://localhost:9090 \
       --rules rules.yml --alert HighCPU --incidents incidents.csv
 
@@ -72,11 +74,17 @@ type common struct {
 	lead       string
 	format     string
 	details    bool
+	ui         bool
+	uiAddr     string
+	noBrowser  bool
 }
 
 func (c *common) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.incidents, "incidents", "", "CSV of times things actually broke: start,end[,name] (RFC3339)")
 	fs.BoolVar(&c.details, "details", false, "also show every option tried")
+	fs.BoolVar(&c.ui, "ui", false, "open an interactive view in your browser (local only)")
+	fs.StringVar(&c.uiAddr, "ui-addr", "127.0.0.1:8080", "address for --ui")
+	fs.BoolVar(&c.noBrowser, "no-browser", false, "with --ui, print the URL instead of opening a browser")
 	fs.StringVar(&c.format, "format", "text", "output: text, markdown (PR comments) or json (CI)")
 	fs.StringVar(&c.thresholds, "thresholds", "auto", `thresholds to try: "auto", a list "80,85,90" or a range "80:95:2.5"`)
 	fs.StringVar(&c.forValues, "for-values", "0s,1m,2m,5m,10m,15m,30m", "for: durations to try")
@@ -86,7 +94,7 @@ func (c *common) register(fs *flag.FlagSet) {
 // advanced flags are only listed by --help-advanced, to keep -h short.
 var advanced = map[string]bool{
 	"thresholds": true, "for-values": true, "lead": true, "step": true,
-	"end": true, "header": true, "timeout": true,
+	"end": true, "header": true, "timeout": true, "ui-addr": true, "no-browser": true,
 }
 
 func setUsage(fs *flag.FlagSet, name string, args []string) bool {
@@ -336,6 +344,11 @@ func sweepAndWriteWith(series []tuner.Series, name string, cmp tuner.Comparison,
 	})
 	if err != nil {
 		return err
+	}
+	if c.ui {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		return ui.Serve(ctx, &ui.Data{Report: rep, Series: series}, c.uiAddr, !c.noBrowser, os.Stderr)
 	}
 	switch c.format {
 	case "text":
